@@ -23,6 +23,15 @@ export const seoConfig = {
   /** Cloudflare Web Analytics トークン（未設定なら計測タグを読み込まない） */
   cfAnalyticsToken: import.meta.env.PUBLIC_CF_ANALYTICS_TOKEN ?? "",
 
+  /**
+   * Cloudflare Pagesの管理画面で「Web Analytics」を有効にしているかどうか。
+   * 有効にすると、Cloudflareが配信時に計測タグ（static.cloudflareinsights.com/beacon.min.js）を
+   * HTMLへ自動で挿入するため、上の cfAnalyticsToken が空でも計測が行われる。
+   * ビルド時には判定できないので、プライバシーポリシーの表示用にここで明示する。
+   * 2026-12-02 に本番HTMLへ計測タグが挿入されていることを確認済み。管理画面で無効にしたら false にすること。
+   */
+  cfPagesWebAnalyticsEnabled: true,
+
   /** Twitter/X カード種別 */
   twitterCard: "summary_large_image" as const,
 

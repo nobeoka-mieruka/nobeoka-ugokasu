@@ -33,9 +33,67 @@ const lastRevisedLabel = hasValidPrivacyDate
   : establishedDateLabel;
 
 const analyticsServices = [
-  { name: "Google Search Console", enabled: Boolean(seoConfig.gscVerification), purpose: "検索結果での表示状況の確認" },
-  { name: "Google Analytics 4", enabled: Boolean(seoConfig.ga4Id), purpose: "サイトの利用状況の把握（IPアドレスの匿名化を行います）" },
-  { name: "Cloudflare Web Analytics", enabled: Boolean(seoConfig.cfAnalyticsToken), purpose: "サイトの利用状況の把握（Cookieを使用しない解析サービスです）" },
+  {
+    name: "Google Search Console",
+    enabled: Boolean(seoConfig.gscVerification),
+    purpose: "検索結果での表示状況の確認",
+  },
+  {
+    name: "Google Analytics 4",
+    enabled: Boolean(seoConfig.ga4Id),
+    purpose: "サイトの利用状況の把握（Cookieを使用）",
+  },
+  {
+    name: "Cloudflare Web Analytics",
+    enabled: Boolean(seoConfig.cfAnalyticsToken) || seoConfig.cfPagesWebAnalyticsEnabled,
+    purpose: "サイトの利用状況の把握（Cookieを使用しない）",
+  },
+];
+
+/*
+ * 窓口・フォームごとに取得する情報と利用目的。
+ * 取得項目は、各Googleフォームの設問（必須・任意）を2026年12月2日に確認した内容です。
+ * 利用目的は、各フォームに記載している目的と同じ内容にしています。
+ * フォームの設問や目的を変更したときは、ここも必ず合わせて更新してください（推測で書き足さないこと）。
+ */
+const collectionChannels = [
+  {
+    name: "メールでのお問い合わせ",
+    link: "/contact/",
+    required: "送信元のメールアドレス、お問い合わせの内容",
+    optional: "お名前など、送信者がメール本文に記載した情報",
+    purpose: "お問い合わせへの対応・ご連絡",
+  },
+  {
+    name: "みんなの声（ご意見・ご提案フォーム）",
+    link: "/voices/",
+    required: "ご意見の種類、件名、ご意見・ご提案の内容、希望する取り扱い、公開の可否、個別連絡の希望の有無",
+    optional:
+      "関係する地域・地区、参考URL、延岡市との関わり、年代、お名前またはニックネーム、メールアドレス、電話番号、希望する連絡方法（連絡先は個別連絡を希望する場合のみ）",
+    purpose: "投稿内容の確認とご連絡、今後の活動・提言の参考とするため",
+  },
+  {
+    name: "みんなの声ポスト",
+    link: "/voice-post/",
+    required: "ご意見の種類、ご意見の内容",
+    optional: "なし（氏名・住所・電話番号・メールアドレス・所属施設などはお聞きしません）",
+    purpose: "地域の福祉課題の把握、今後の活動・政策検討・提案の参考とするため",
+  },
+  {
+    name: "後援会入会申込フォーム",
+    link: "/supporters/join/",
+    required:
+      "後援会規約への同意、個人情報の取扱いへの同意、氏名、ふりがな、年齢、郵便番号、住所、メールアドレス、希望する連絡方法",
+    optional: "電話番号、参加・協力できる活動、応援メッセージ・事務局への連絡事項",
+    purpose: "会員管理、活動のご案内、ご連絡および後援会活動の運営のため",
+  },
+  {
+    name: "意見交換会 参加申込フォーム",
+    link: "/dialogue/",
+    required: "代表者氏名、参加人数、連絡先（携帯電話番号）、各回への参加の有無",
+    optional: "意見交換会で聞いてみたいこと・ご意見など（自由記入）",
+    purpose: "意見交換会の日程調整・運営および必要なご連絡のため",
+  },
 ];
 
 const schemas = [
@@ -58,34 +116,57 @@ const schemas = [
       </div>
 
       <div>
-        <h2 class="text-lg font-bold text-ink mb-3">取得する情報</h2>
-        <p>
-          お問い合わせや「みんなの声」への投稿の際に、メールアドレスやご意見の内容など、皆さまにご提供いただく情報を取得します。氏名、詳しい住所、電話番号、勤務先、学校名、政党支持、候補者への支持・不支持、投票先などを必須で取得することはありません。
+        <h2 class="text-lg font-bold text-ink mb-3">取得する情報と利用目的</h2>
+        <p class="mb-4">
+          当団体は、お問い合わせ・各フォームでのお申し込みやご投稿の際に、皆さまからご提供いただく情報を取得します。窓口ごとに取得する情報と利用目的は次のとおりです。取得した情報は、それぞれの利用目的の範囲内で利用します。
+        </p>
+        <ul class="space-y-4">
+          {collectionChannels.map((channel) => (
+            <li class="card">
+              <h3 class="font-bold text-ink">
+                <a href={channel.link} class="underline">{channel.name}</a>
+              </h3>
+              <dl class="mt-2 space-y-1 text-sm sm:text-base">
+                <div>
+                  <dt class="inline font-bold text-ink">必ずご記入いただく情報：</dt>
+                  <dd class="inline">{channel.required}</dd>
+                </div>
+                <div>
+                  <dt class="inline font-bold text-ink">任意でご記入いただく情報：</dt>
+                  <dd class="inline">{channel.optional}</dd>
+                </div>
+                <div>
+                  <dt class="inline font-bold text-ink">利用目的：</dt>
+                  <dd class="inline">{channel.purpose}</dd>
+                </div>
+              </dl>
+            </li>
+          ))}
+        </ul>
+        <p class="mt-4">
+          政党支持、候補者への支持・不支持、投票先は、いずれのフォームでもお聞きしません。また、本サイトの改善のため、アクセス解析の情報を利用します（下の「アクセス解析サービスと外部送信について」をご覧ください）。
+        </p>
+        <p class="mt-3">
+          「みんなの声」「みんなの声ポスト」に寄せられた意見を、個別の選挙勧誘、広告配信、政治的ターゲティングに利用することはありません。投稿内容とアクセス履歴を個人単位で結合することや、個別の支持傾向を推測することも行いません。
         </p>
       </div>
 
       <div>
-        <h2 class="text-lg font-bold text-ink mb-3">利用目的</h2>
-        <ul class="space-y-1">
-          <li>・お問い合わせへの対応のため</li>
-          <li>・寄せられたご意見の傾向を整理し、今後の活動や提言の参考とするため</li>
-          <li>・「みんなの声ポスト」に寄せられたご意見をもとに、地域の福祉課題を把握し、今後の活動・政策検討・提案の参考とするため</li>
-          <li>・本サイトの改善のため</li>
-        </ul>
-        <p class="mt-3">
-          寄せられた意見を、個別の選挙勧誘、広告配信、政治的ターゲティングに利用することはありません。投稿内容とアクセス履歴を個人単位で結合することや、個別の支持傾向を推測することも行いません。
+        <h2 class="text-lg font-bold text-ink mb-3">フォームの回答の保存先</h2>
+        <p>
+          各フォームは、Google LLC（米国）が提供するGoogleフォームを利用しており、回答はGoogleのサービス上に保存されます。そのため、回答が日本国外のサーバーで保存・処理される場合があります。回答データを確認できるのは、当団体の権限を持つ担当者に限ります。
         </p>
       </div>
 
       <div>
         <h2 class="text-lg font-bold text-ink mb-3">アクセス解析サービスと外部送信について</h2>
-        <p class="mb-3">本サイトでは、以下のアクセス解析サービスを利用する場合があります（測定IDが設定されていないサービスは読み込まれません）。</p>
+        <p class="mb-3">本サイトでは、以下のアクセス解析サービスを利用しています（「未設定」のサービスは読み込まれません）。</p>
         <div class="card overflow-x-auto">
           <table class="w-full text-sm">
             <thead>
               <tr class="text-left border-b border-black/10">
                 <th class="py-2 pr-4 font-bold text-ink">サービス名</th>
-                <th class="py-2 pr-4 font-bold text-ink">状態</th>
+                <th class="py-2 pr-4 font-bold text-ink whitespace-nowrap">状態</th>
                 <th class="py-2 font-bold text-ink">取得情報・利用目的</th>
               </tr>
             </thead>
@@ -93,13 +174,19 @@ const schemas = [
               {analyticsServices.map((s) => (
                 <tr class="border-b border-black/5 last:border-0">
                   <td class="py-2 pr-4">{s.name}</td>
-                  <td class="py-2 pr-4">{s.enabled ? "利用中" : "未設定（読み込まれません）"}</td>
+                  <td class="py-2 pr-4 whitespace-nowrap">{s.enabled ? "利用中" : "未設定"}</td>
                   <td class="py-2">{s.purpose}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
+
+        {(seoConfig.cfAnalyticsToken || seoConfig.cfPagesWebAnalyticsEnabled) && (
+          <p class="mt-4">
+            Cloudflare Web Analytics（Cloudflare, Inc.が提供）は、本サイトの配信に利用しているCloudflare Pagesの機能で、閲覧したページ、参照元、ブラウザの種類などを、Cookieを使用せずに集計します。下の「アクセス解析を無効にする」ボタンの対象外です。
+          </p>
+        )}
 
         {seoConfig.ga4Id && (
           <div class="mt-4 space-y-4">
@@ -108,17 +195,24 @@ const schemas = [
               当サイトでは、サイトの利用状況を把握し、内容や利便性の改善に役立てるため、Google LLCが提供するGoogleアナリティクス4を利用しています。
             </p>
             <p>
-              Googleアナリティクスでは、Cookie等を利用して、閲覧したページ、利用端末、ブラウザ、おおよその地域、サイト内での操作、アクセス日時などの情報が収集される場合があります。
+              Googleアナリティクスでは、Cookie等を利用して、閲覧したページ、利用端末、ブラウザ、おおよその地域、サイト内での操作、アクセス日時などの情報が収集されます。Googleの説明によると、Googleアナリティクス4ではIPアドレスを記録・保存しません（おおよその地域の判定には使われます）。
             </p>
             <p>
               また、申込フォームを開くボタンなど主なボタン・リンクについて、どのボタンが・ページ内のどの場所で押されたかを計測しています。フォームに入力された内容や、個人を特定できる情報は計測しません。
             </p>
             <p>
-              当サイトでは、Googleアナリティクスへ、氏名、メールアドレス、電話番号、お問い合わせ内容、フォームの回答内容、市役所案内診断の回答内容・診断結果などを送信しません。また、Googleアナリティクスを広告のパーソナライズやリマーケティングには利用しません。Googleによるデータの取扱いについては、Googleのプライバシーポリシーをご確認ください。
+              当サイトでは、Googleアナリティクスへ、氏名、メールアドレス、電話番号、お問い合わせ内容、フォームの回答内容、市役所案内診断の回答内容・診断結果などを送信しません。メールアドレスのリンクを押した場合も、宛先のアドレスは送信しません。ページやリンクのURLは、パラメータ（「?」以降。流入元を示す utm_ で始まるものを除く）を取り除いて送信します。また、Googleシグナルと広告のパーソナライズを無効にしており、Googleアナリティクスを広告配信やリマーケティングには利用しません。
+            </p>
+            <p>
+              Googleによるデータの取扱いについては、
+              <a href="https://policies.google.com/technologies/partner-sites?hl=ja" target="_blank" rel="noopener noreferrer" class="underline text-ink font-bold">
+                Googleのサービスを使用するサイトやアプリから収集した情報のGoogleによる使用<span class="sr-only">（新しいタブで開く）</span>
+              </a>
+              をご覧ください。
             </p>
             <div class="rounded-xl bg-brand-orange-light/40 p-4">
               <p class="text-sm text-ink-soft mb-3">
-                アクセス解析（Googleアナリティクス4）の利用を無効にすることができます。無効にしても、本サイトの閲覧やお問い合わせ・フォームのご利用に影響はありません。
+                アクセス解析（Googleアナリティクス4）は、初期状態では有効です。下のボタンで、このブラウザでの計測を無効にできます（設定はこのブラウザに保存されます）。無効にしても、本サイトの閲覧やお問い合わせ・フォームのご利用に影響はありません。無効にする前に保存されたCookieは自動では削除されないため、必要に応じてブラウザの設定から削除してください。Cloudflare Web Analyticsは、このボタンの対象外です。
               </p>
               <button type="button" data-analytics-consent-toggle class="btn-secondary text-sm py-2 px-4">
                 アクセス解析を無効にする
@@ -157,9 +251,16 @@ const schemas = [
       </div>
 
       <div>
+        <h2 class="text-lg font-bold text-ink mb-3">個人情報保護法との関係</h2>
+        <p>
+          個人情報保護法第57条第1項第4号により、政治団体が政治活動（これに付随する活動を含みます）の用に供する目的で個人情報を取り扱う場合には、同法第4章の規定は適用されないとされています。この場合でも、安全管理のために必要かつ適切な措置、苦情の処理その他の適正な取扱いを確保するための措置を講じ、その内容を公表するよう努めることとされています（同条第3項）。当団体は、適用の有無にかかわらず、本ポリシーに従って個人情報を取り扱います。
+        </p>
+      </div>
+
+      <div>
         <h2 class="text-lg font-bold text-ink mb-3">お問い合わせ</h2>
         <p>
-          個人情報の取り扱いに関するお問い合わせは、後援会事務局までご連絡ください。福富千恵本人へのご連絡は、本人あてのメールアドレスをご利用ください。
+          個人情報の取り扱いに関するお問い合わせ、ご自身の情報の確認・訂正・削除・利用停止のご希望、苦情・ご相談は、後援会事務局までご連絡ください。福富千恵本人へのご連絡は、本人あてのメールアドレスをご利用ください。
         </p>
         <div class="mt-3">
           <ContactEmails variant="compact" />
@@ -178,7 +279,7 @@ const schemas = [
 </BaseLayout>
 
 <script>
-  import { getAnalyticsConsent, setAnalyticsConsent } from "../utils/analytics";
+  import { getAnalyticsConsent, isProductionHost, setAnalyticsConsent } from "../utils/analytics";
 
   const button = document.querySelector<HTMLButtonElement>("[data-analytics-consent-toggle]");
   const status = document.querySelector<HTMLElement>("[data-analytics-consent-status]");
@@ -187,7 +288,15 @@ const schemas = [
     if (!button || !status) return;
     const isDenied = getAnalyticsConsent() === "denied";
     button.textContent = isDenied ? "アクセス解析を有効にする" : "アクセス解析を無効にする";
-    status.textContent = isDenied ? "現在、アクセス解析は無効になっています。" : "現在、アクセス解析は有効になっています。";
+    // 無効の状態でこのページを開いた場合、計測タグは読み込まれていないため、
+    // 有効に戻しても計測が始まるのは次に表示するページからになる（その旨を正確に表示する）。
+    //（プレビュー環境・localhost では元々計測タグを読み込まないため、この表示は本番だけで判定する）
+    const resumesOnNextPage = !isDenied && isProductionHost() && typeof window.gtag !== "function";
+    status.textContent = isDenied
+      ? "現在、アクセス解析は無効になっています。"
+      : resumesOnNextPage
+        ? "アクセス解析を有効にしました。次に表示するページから計測されます。"
+        : "現在、アクセス解析は有効になっています。";
   }
 
   button?.addEventListener("click", () => {
