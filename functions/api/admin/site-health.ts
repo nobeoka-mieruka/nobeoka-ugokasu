@@ -4,7 +4,7 @@
 //
 // 認証：Authorizationヘッダーに "Bearer <NEWS_DETECT_SECRET>" を付けてPOSTしてください（URLに秘密キーを含めない）。
 //       新しいページの公開検知（/api/admin/detect-new-pages）と同じ秘密キーです。
-// 本文（JSON）：{ "checks": [{ "key": "deploy" | "site_update" | "rss", "status": "ok" | "warning" | "error", "summary": "説明" }] }
+// 本文（JSON）：{ "checks": [{ "key": "deploy" | "site_update" | "rss" | "sns_build" | "dialogue_form" | "sns_fetch" | "sns_sync", "status": "ok" | "warning" | "error", "summary": "説明" }] }
 
 import type { PageDetectEnv } from "../../../server/env";
 import { parseMonitorChecks, recordMonitorChecks } from "../../../server/siteHealth";

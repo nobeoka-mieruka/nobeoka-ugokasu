@@ -4,6 +4,7 @@
 // 応答は成功／失敗・取得件数・同期日時だけです（トークンやエラーの詳細は返しません）。
 
 import type { SocialSyncEnv, StaffAuthEnv } from "../../../../server/env";
+import { recordSnsHealthSafely } from "../../../../server/siteHealth";
 import { runManualSnsSync } from "../../../../server/snsAdmin";
 import { apiError, json, requireStaff, storageError } from "../../../../server/staffApi";
 
@@ -15,6 +16,8 @@ export const onRequestPost: PagesFunction<StaffAuthEnv & SocialSyncEnv> = async 
     const result = await runManualSnsSync(env, env.STAFF_DB, auth.session.email);
     if (!result.ok && result.reason === "cooldown") return apiError(429, "cooldown", { retryAt: result.retryAt });
     if (!result.ok) return apiError(502, "sync_failed", { checkedAt: result.checkedAt });
+    // 定期同期と同じく、取得の失敗・復旧を「サイトの状態」へ記録する（失敗しても同期の結果は変えない）
+    await recordSnsHealthSafely(env, { previousCheckedAt: result.previousCheckedAt, checkedAt: result.checkedAt });
     return json({ ok: true, synced: result.synced, checkedAt: result.checkedAt, counts: result.counts, states: result.states });
   } catch (err) {
     return storageError("sns.sync", err);

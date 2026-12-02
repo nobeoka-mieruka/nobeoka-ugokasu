@@ -16,6 +16,8 @@ interface HistoryEntry {
   key: string;
   label: string;
   state: State;
+  /** 異常から正常に戻った記録なら true（「復旧」と表示する） */
+  recovered?: boolean;
   summary: string;
 }
 interface SiteStatus {
@@ -94,7 +96,7 @@ function renderHistory(history: HistoryEntry[]): void {
       row.querySelector('[data-history="at"]')!.textContent = formatDateTime(entry.at);
       const badge = row.querySelector<HTMLElement>('[data-history="state"]')!;
       badge.classList.add(...STATE_VIEW[entry.state].classes);
-      badge.textContent = STATE_VIEW[entry.state].text;
+      badge.textContent = entry.recovered ? "復旧" : STATE_VIEW[entry.state].text;
       row.querySelector('[data-history="label"]')!.textContent = entry.label;
       row.querySelector('[data-history="summary"]')!.textContent = entry.summary;
       return row;

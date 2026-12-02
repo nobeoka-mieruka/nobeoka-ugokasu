@@ -113,6 +113,8 @@ export interface SocialSyncResult {
   updatedAt: string | null;
   /** 今回の同期を実行した日時 */
   checkedAt: string;
+  /** 前回の同期を実行した日時（同期が止まっていた期間の検知に使う）。記録が無ければ null */
+  previousCheckedAt: string | null;
   /** 投稿一覧（本文・画像を含む）が前回から変化したか */
   changed: boolean;
   facebookFetched: number;
@@ -175,6 +177,7 @@ export async function runSocialSync(env: SocialSyncEnv): Promise<SocialSyncResul
 
   const baseResult = {
     checkedAt,
+    previousCheckedAt: previousHeartbeat?.checkedAt ?? null,
     facebookFetched: facebook.posts.length,
     instagramFetched: instagram.posts.length,
     threadsFetched: threads.posts.length,

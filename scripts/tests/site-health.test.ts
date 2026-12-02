@@ -85,27 +85,27 @@ await test("1. 受け付けるのは決まった種類・状態だけ（不正�
   assert.ok(!/[\u0000-\u001F]/.test(parsed[0].summary));
 });
 
-await test("2. 正常のまま変わらない項目は書き込まない。異常になったときだけ確認待ちとして操作ログに記録する", async () => {
+await test("2. 正常のまま変わらない項目は書き込まない。異常になったとき・復旧したときだけ操作ログに記録する", async () => {
   const db = new FakeD1() as unknown as D1Database;
   const first = await recordMonitorChecks(db, [ok("deploy"), ok("site_update"), ok("rss")], NOW);
-  assert.deepEqual(first, { written: ["deploy", "site_update", "rss"], alerted: [] });
+  assert.deepEqual(first, { written: ["deploy", "site_update", "rss"], alerted: [], recovered: [] });
 
   const second = await recordMonitorChecks(db, [ok("deploy"), ok("site_update"), ok("rss")], NOW + 3600);
-  assert.deepEqual(second, { written: [], alerted: [] }, "正常のままなら書き込まない");
+  assert.deepEqual(second, { written: [], alerted: [], recovered: [] }, "正常のままなら書き込まない");
   assert.equal((await checkRows(db)).find((r) => r.check_key === "monitor")!.checked_at, NOW + 3600, "定期チェックの実行日時だけ更新");
 
   const failing = { key: "deploy" as const, status: "error" as const, summary: "反映されていません" };
   const third = await recordMonitorChecks(db, [failing, ok("site_update"), ok("rss")], NOW + 7200);
-  assert.deepEqual(third, { written: ["deploy"], alerted: ["deploy"] });
+  assert.deepEqual(third, { written: ["deploy"], alerted: ["deploy"], recovered: [] });
   const fourth = await recordMonitorChecks(db, [failing, ok("site_update"), ok("rss")], NOW + 10800);
-  assert.deepEqual(fourth, { written: ["deploy"], alerted: [] }, "異常が続いても記録は最初の1回だけ");
+  assert.deepEqual(fourth, { written: ["deploy"], alerted: [], recovered: [] }, "異常が続いても記録は最初の1回だけ");
   const deploy = (await checkRows(db)).find((r) => r.check_key === "deploy")!;
   assert.deepEqual([deploy.status, deploy.since, deploy.checked_at], ["error", NOW + 7200, NOW + 10800], "異常の開始日時は最初のまま");
 
   const fifth = await recordMonitorChecks(db, [ok("deploy"), ok("site_update"), ok("rss")], NOW + 14400);
-  assert.deepEqual(fifth, { written: ["deploy"], alerted: [] }, "回復も記録する（操作ログには残さない）");
+  assert.deepEqual(fifth, { written: ["deploy"], alerted: [], recovered: ["deploy"] }, "復旧も記録し、操作ログに「復旧」を残す");
   const audit = await auditRows(db);
-  assert.equal(audit.length, 1);
+  assert.equal(audit.length, 2, "異常と復旧の2件");
   assert.deepEqual([audit[0].action, audit[0].target_id, audit[0].actor_email], ["site.health", "deploy", MONITOR_ACTOR]);
 });
 
@@ -133,7 +133,7 @@ await test("4. /api/admin/site-health：正しい秘密キーなら記録する�
   assert.equal((await callHealth({ method: "POST", headers: auth, body: JSON.stringify({ checks: [{ key: "x" }] }) }, env)).status, 400);
   const res = await callHealth({ method: "POST", headers: auth, body: JSON.stringify({ checks: [{ key: "rss", status: "warning", summary: "一致しません" }] }) }, env);
   assert.equal(res.status, 200);
-  assert.deepEqual(await res.json(), { ok: true, written: ["rss"], alerted: ["rss"] });
+  assert.deepEqual(await res.json(), { ok: true, written: ["rss"], alerted: ["rss"], recovered: [] });
   assert.equal((await callHealth({ method: "POST", headers: auth, body: JSON.stringify({ checks: [ok("rss")] }) }, { NEWS_DETECT_SECRET: SECRET })).status, 503);
   assert.ok(!logs.lines.join("\n").includes(SECRET));
 });
@@ -365,7 +365,10 @@ await test("17. 新しいチェック（sns_build・dialogue_form）を受け付
   assert.equal(byKey(status, "facebook_latest_post").at, "2026-10-18T01:00:00.000Z");
   assert.equal(byKey(status, "sns_build_time").at, "2026-11-08T15:37:12.000Z");
   assert.match(byKey(status, "sns_build_time").summary, /6件/);
-  assert.equal(byKey(status, "sns_build").state, "warning", "定期チェックの記録がまだ無い");
+  // 公開中のHTMLとの照合は、定期チェックを待たず表示時に行う（保存済みの投稿一覧と /social-build-manifest.json の署名を比べる）。
+  // この例ではビルドが新しい（反映待ちの範囲）ため正常
+  assert.equal(byKey(status, "sns_build").state, "ok", "表示時に照合する（反映待ち）");
+  assert.match(byKey(status, "sns_build").summary, /反映を待っています/);
   assert.equal(byKey(status, "dialogue_form").state, "warning");
   const later = await readSiteStatus(env, ORIGIN, Math.floor(Date.parse("2026-11-08T14:30:00Z") / 1000));
   assert.equal(byKey(later, "sns_last_sync").state, "warning", "15分以上同期していない");
@@ -380,11 +383,13 @@ await test("18. 異常の記録：正常から異常になったときの記録�
   await recordMonitorChecks(env.STAFF_DB, [ok("deploy"), ok("site_update"), { key: "rss", status: "warning", summary: "件数が違います" }], NOW + 7200);
   const status = await readSiteStatus(env, ORIGIN, NOW + 7300);
   assert.deepEqual(
-    status.history.map((h) => [h.key, h.label, h.state, h.summary]),
+    status.history.map((h) => [h.key, h.label, h.state, h.recovered, h.summary]),
     [
-      ["rss", "RSS・お知らせ一覧の一致", "warning", "件数が違います"],
-      ["deploy", "本番デプロイ状態", "error", "反映されていません"],
+      ["rss", "RSS・お知らせ一覧の一致", "warning", false, "件数が違います"],
+      ["deploy", "本番デプロイ状態", "ok", true, "deployは正常"],
+      ["deploy", "本番デプロイ状態", "error", false, "反映されていません"],
     ],
+    "異常と復旧を新しい順に表示する",
   );
   assert.equal(status.history[0].at, new Date((NOW + 7200) * 1000).toISOString());
   assert.ok(!JSON.stringify(status).includes(META_TOKEN));

@@ -8,7 +8,11 @@
 // 秘密キーをURLのクエリパラメータに含めることは絶対にしないでください（アクセスログに残るため）。
 
 import type { SocialSyncEnv } from "../../../server/env";
+import { recordSnsHealthSafely } from "../../../server/siteHealth";
 import { runSocialSync, summarizeForLog } from "../../../server/socialSync";
+
+/** 同期の後に「サイトの状態」へ取得の失敗・復旧、同期の停止・再開を記録するためのD1（執行部ポータルと同じ。無ければ記録しない） */
+type SyncEnv = SocialSyncEnv & { STAFF_DB?: D1Database };
 
 /** 文字列を比較する（一致するまでの時間から秘密キーを推測されないよう、長さ以外は全文字を比較する） */
 function safeEqual(a: string, b: string): boolean {
@@ -18,13 +22,13 @@ function safeEqual(a: string, b: string): boolean {
   return diff === 0;
 }
 
-function isAuthorized(request: Request, env: SocialSyncEnv): boolean {
+function isAuthorized(request: Request, env: SyncEnv): boolean {
   const header = request.headers.get("Authorization") ?? "";
   // 秘密キー自体が未設定の場合は、そのキーでは誰にも実行を許可しない
   return [env.SOCIAL_SYNC_SECRET, env.SOCIAL_CRON_SECRET].some((secret) => Boolean(secret) && safeEqual(header, `Bearer ${secret}`));
 }
 
-export const onRequest: PagesFunction<SocialSyncEnv> = async (context) => {
+export const onRequest: PagesFunction<SyncEnv> = async (context) => {
   if (context.request.method !== "POST") {
     return new Response(JSON.stringify({ ok: false, error: "method_not_allowed" }), {
       status: 405,
@@ -34,7 +38,7 @@ export const onRequest: PagesFunction<SocialSyncEnv> = async (context) => {
   return onRequestPost(context);
 };
 
-export const onRequestPost: PagesFunction<SocialSyncEnv> = async (context) => {
+export const onRequestPost: PagesFunction<SyncEnv> = async (context) => {
   if (!isAuthorized(context.request, context.env)) {
     return new Response(JSON.stringify({ ok: false, error: "unauthorized" }), {
       status: 401,
@@ -46,6 +50,8 @@ export const onRequestPost: PagesFunction<SocialSyncEnv> = async (context) => {
     const result = await runSocialSync(context.env);
     // eslint-disable-next-line no-console
     console.log(JSON.stringify(summarizeForLog(result)));
+    // 取得の失敗・復旧、同期の停止・再開を「サイトの状態」へ記録する（状態が変わったときだけ書く。失敗しても同期の結果・応答は変えない）
+    await recordSnsHealthSafely(context.env, result);
 
     // 返すのは件数・状態の要約だけ（トークンやエラーメッセージの詳細は返さない）
     return new Response(
