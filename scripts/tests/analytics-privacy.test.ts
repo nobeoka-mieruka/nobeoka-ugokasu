@@ -133,6 +133,8 @@ test("10. プライバシーポリシー：実態と異なる記載が無く、�
   }
   assert.ok(source.includes("policies.google.com/technologies/partner-sites"), "Googleのパートナーサイトのページへのリンク");
   assert.ok(source.includes("cfPagesWebAnalyticsEnabled"), "Cloudflare Pagesで有効にした解析も「利用中」と表示する");
+  assert.ok(!source.includes("権限を持つ担当者に限ります"), "共有権限が未確認のため、閲覧者の範囲を断定しない");
+  assert.ok(source.includes("回答データは一般に公開しません"), "回答の非公開（結果の概要が未ログインで閲覧できないことを確認済み）は維持する");
 });
 
 console.log(`\n${passed}件のテストに合格しました。`);
