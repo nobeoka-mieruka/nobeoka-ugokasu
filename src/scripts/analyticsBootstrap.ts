@@ -12,7 +12,14 @@ import { seoConfig } from "../config/seoConfig";
 import { socialConfig } from "../config/socialConfig";
 import { voicesConfig } from "../config/voicesConfig";
 import { supportersConfig } from "../config/supporters";
-import { getAnalyticsConsent, isProductionHost, trackEvent, trackOutboundClick } from "../utils/analytics";
+import {
+  getAnalyticsConsent,
+  isProductionHost,
+  sanitizeLinkUrl,
+  sanitizePageLocation,
+  trackEvent,
+  trackOutboundClick,
+} from "../utils/analytics";
 
 function loadGtag(measurementId: string): void {
   window.dataLayer = window.dataLayer || [];
@@ -25,10 +32,18 @@ function loadGtag(measurementId: string): void {
   }
   window.gtag = gtag;
   gtag("js", new Date());
-  // 個人情報保護のため、Google広告向けの信号連携・広告パーソナライズ連携は無効化する
+  // 個人情報保護のため、Google広告向けの信号連携・広告パーソナライズ連携は無効化する。
+  // ページの表示（page_view）で送るURLは、流入元の把握に使う utm_* 以外のクエリとフラグメントを取り除く
+  //（URLに個人情報や機微な値が付いて来訪された場合でも、GA4へ送らないため）。
+  const pageLocation = sanitizePageLocation(window.location.href);
+  // 参照元（page_referrer）も同様に「オリジン＋パス」だけにする。別サイトからの参照元はブラウザの既定で
+  // オリジンだけになるが、サイト内の移動では直前のページのURL全体（クエリを含む）が入るため。
+  const pageReferrer = document.referrer ? sanitizeLinkUrl(document.referrer) : "";
   gtag("config", measurementId, {
     allow_google_signals: false,
     allow_ad_personalization_signals: false,
+    ...(pageLocation ? { page_location: pageLocation } : {}),
+    ...(pageReferrer ? { page_referrer: pageReferrer } : {}),
   });
 
   const script = document.createElement("script");
@@ -102,6 +117,7 @@ function setupAutoClickTracking(): void {
         return;
       }
       if (href.startsWith("mailto:")) {
+        // 宛先のメールアドレスは送らない（trackEvent 内の sanitizeParams で "mailto:" だけになる）
         trackEvent("contact_click", { link_url: href });
       }
     },
