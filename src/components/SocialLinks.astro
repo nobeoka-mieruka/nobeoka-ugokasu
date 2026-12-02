@@ -1,5 +1,5 @@
 ---
-import { socialLinks } from "../data/socialLinks";
+import { socialLinks, youtubeChannel } from "../data/socialLinks";
 import Icon from "./Icon.astro";
 
 const links = [
@@ -15,7 +15,11 @@ const links = [
     label: "福富千恵と延岡を動かす会のThreadsを開く",
     icon: "threads" as const,
   },
-  { key: "youtube", label: "YouTubeチャンネルを開く", icon: "youtube" as const },
+  {
+    key: "youtube",
+    label: `${youtubeChannel.ownerLabel}「${youtubeChannel.name}」を開く`,
+    icon: "youtube" as const,
+  },
 ] satisfies { key: keyof typeof socialLinks; label: string; icon: "line" | "instagram" | "facebook" | "threads" | "youtube" }[];
 
 const active = links.filter((l) => socialLinks[l.key]);

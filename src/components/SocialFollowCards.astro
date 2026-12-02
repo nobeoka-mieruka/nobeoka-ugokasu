@@ -1,23 +1,46 @@
 ---
-// 公式SNS（Facebook・Instagram・Threads）へのリンクカード一覧です。
+// 公式SNS（Facebook・Instagram・Threads）と、福富千恵のYouTubeチャンネルへのリンクカード一覧です。
 //
 // ・URLは src/config/socialConfig.ts（→ src/data/socialLinks.ts）で一元管理しています。
 //   URLが未設定のSNSは自動的に非表示になります（推測でURLを追加しないでください）。
 // ・SNSの公式SDK（Facebook SDK等）は一切読み込みません。表示速度・プライバシーを守るため、
 //   静的なカード＋外部リンクだけで構成しています（14章）。
+// ・YouTubeは投稿の自動取込み（SocialPlatformKey）の対象ではないため、
+//   カードの見た目だけをこのファイルで追加定義しています（Facebook等の定義・型は変更しない）。
 import Icon from "./Icon.astro";
-import { socialLinks } from "../data/socialLinks";
+import { socialLinks, youtubeChannel } from "../data/socialLinks";
 import { socialConfig } from "../config/socialConfig";
 import { socialPlatformMeta, type SocialPlatformKey } from "../config/socialPlatformMeta";
 
 interface Props {
-  /** カードの並び。"grid"（既定）は3列グリッド、"inline" は横並びのボタン列 */
+  /** カードの並び。"grid"（既定）はカードのグリッド、"inline" は横並びのボタン列 */
   variant?: "grid" | "inline";
 }
 
 const { variant = "grid" } = Astro.props;
 
-const candidates: { key: SocialPlatformKey; handle?: string; description: string }[] = [
+type FollowCardKey = SocialPlatformKey | "youtube";
+
+interface FollowCardMeta {
+  label: string;
+  icon: "facebook" | "instagram" | "threads" | "youtube";
+  badgeClass: string;
+  buttonClass: string;
+}
+
+const followCardMeta: Record<FollowCardKey, FollowCardMeta> = {
+  ...socialPlatformMeta,
+  // YouTubeのブランドカラー（#FF0000）は白文字とのコントラスト比が4.0:1でAA未満のため、
+  // 少し濃い赤（#CC0000、白文字とのコントラスト比 約5.9:1）にしています（WCAG AA基準）。
+  youtube: {
+    label: "YouTube",
+    icon: "youtube",
+    badgeClass: "bg-[#CC0000] text-white",
+    buttonClass: "bg-[#CC0000] text-white hover:brightness-90",
+  },
+};
+
+const candidates: { key: FollowCardKey; handle?: string; description: string }[] = [
   {
     key: "facebook",
     description: "活動の様子や、日々のお知らせを投稿しています。",
@@ -31,11 +54,20 @@ const candidates: { key: SocialPlatformKey; handle?: string; description: string
     key: "threads",
     description: "日々感じたこと、考えていることを短く発信しています。",
   },
+  {
+    key: "youtube",
+    handle: `「${youtubeChannel.name}」`,
+    description: `${youtubeChannel.ownerLabel}です。動画で発信しています。`,
+  },
 ];
 
 const links = candidates
-  .map((candidate) => ({ ...candidate, url: socialLinks[candidate.key], meta: socialPlatformMeta[candidate.key] }))
+  .map((candidate) => ({ ...candidate, url: socialLinks[candidate.key], meta: followCardMeta[candidate.key] }))
   .filter((candidate) => Boolean(candidate.url));
+
+// 4件以上のときは、スマートフォン1列 → タブレット〜ノートPCで2列×2段 → 広い画面で4列にして、
+// 3列グリッドで1枚だけ取り残される配置を避ける（3件以下は従来どおり）。
+const gridClass = links.length >= 4 ? "grid gap-4 sm:grid-cols-2 xl:grid-cols-4" : "grid gap-4 sm:grid-cols-2 lg:grid-cols-3";
 ---
 
 {links.length > 0 && (
@@ -61,7 +93,7 @@ const links = candidates
       ))}
     </ul>
   ) : (
-    <ul class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+    <ul class={gridClass}>
       {links.map((link) => (
         <li>
           <a
