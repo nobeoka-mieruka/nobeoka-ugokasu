@@ -76,6 +76,16 @@ test("6. page_view のURLは utm_* 以外のクエリとフラグメントを取
     "https://nobeoka-ugokasu.pages.dev/voices/?utm_source=line&utm_medium=social",
   );
   assert.equal(sanitizePageLocation("https://nobeoka-ugokasu.pages.dev/"), "https://nobeoka-ugokasu.pages.dev/");
+  assert.equal(
+    sanitizePageLocation("https://nobeoka-ugokasu.pages.dev/?utm_campaign=090-0000-0000&utm_source=test@example.com"),
+    "https://nobeoka-ugokasu.pages.dev/?utm_campaign=%5Btel%5D&utm_source=%5Bemail%5D",
+    "utm_* の値に含まれるメールアドレス・電話番号も伏せる",
+  );
+  // 参照元（page_referrer）は sanitizeLinkUrl で「オリジン＋パス」だけにする
+  assert.equal(
+    sanitizeLinkUrl("https://nobeoka-ugokasu.pages.dev/voices/?name=test@example.com&tel=090-0000-0000#x"),
+    "https://nobeoka-ugokasu.pages.dev/voices/",
+  );
 });
 
 // ---- 実際の送信（trackEvent）を、本番ホストのブラウザ環境に見立てて確認する ----
