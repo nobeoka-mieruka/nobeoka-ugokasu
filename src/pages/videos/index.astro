@@ -5,6 +5,7 @@ import Breadcrumb from "../../components/Breadcrumb.astro";
 import Icon from "../../components/Icon.astro";
 import VideoCard from "../../components/VideoCard.astro";
 import { videos } from "../../data/videos";
+import { socialLinks, youtubeChannel } from "../../data/socialLinks";
 import { webPageSchema, organizationSchema } from "../../utils/structuredData";
 import { buildBreadcrumbList } from "../../utils/seo";
 
@@ -33,6 +34,10 @@ const sortedVideos = [...videos].sort((a, b) => {
  * ・src/data/videos.ts に動画を1本追加すれば、メニュー表示・索引付けが自動的に元に戻る。
  */
 const isPreparing = videos.length === 0;
+
+// YouTubeチャンネルへのリンク（src/data/socialLinks.ts で管理）。
+// 動画が未登録・取得できない場合でも、チャンネルへのリンクは常に表示する（存在しない動画は掲載しない）。
+const youtubeChannelUrl = socialLinks.youtube;
 ---
 
 <BaseLayout title={title} description={description} path="/videos" schemas={schemas} noindex={isPreparing}>
@@ -45,6 +50,34 @@ const isPreparing = videos.length === 0;
 
   <section class="py-14 sm:py-20">
     <div class="section-wrap">
+      {youtubeChannelUrl && (
+        <div class="card mb-10 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div class="flex min-w-0 items-start gap-4">
+            <span class="flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-full bg-[#CC0000] text-white">
+              <Icon name="youtube" class="w-6 h-6" />
+            </span>
+            <div class="min-w-0">
+              <h2 class="text-lg font-bold text-ink">
+                {youtubeChannel.ownerLabel}「{youtubeChannel.name}」
+              </h2>
+              <p class="mt-1 text-ink-soft leading-relaxed">
+                動画はYouTubeチャンネルでご覧いただけます。
+              </p>
+            </div>
+          </div>
+          <a
+            href={youtubeChannelUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            class="inline-flex min-h-[44px] flex-shrink-0 items-center justify-center gap-2 self-start rounded-full bg-[#CC0000] px-6 py-3 text-base font-bold text-white transition-all hover:brightness-90 sm:self-center"
+          >
+            <Icon name="youtube" class="w-5 h-5" />
+            チャンネルを見る
+            <Icon name="external-link" class="w-4 h-4" ariaHidden={true} />
+            <span class="sr-only">（YouTube・新しいタブで開く）</span>
+          </a>
+        </div>
+      )}
       <div
         data-video-page-grid
         class:list={["grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3", sortedVideos.length === 0 && "hidden"]}
@@ -61,9 +94,9 @@ const isPreparing = videos.length === 0;
         ]}
       >
         <Icon name="youtube" class="w-10 h-10 text-brand-orange" />
-        <h2 class="text-xl font-bold text-ink">動画コンテンツを準備しています</h2>
+        <h2 class="text-xl font-bold text-ink">このページでの動画紹介を準備しています</h2>
         <p class="text-ink-soft leading-relaxed">
-          活動や政策に関する動画を、今後こちらでご紹介します。公開までしばらくお待ちください。
+          活動や政策に関する動画を、今後こちらでご紹介します。{youtubeChannelUrl && "公開済みの動画は、上のYouTubeチャンネルからご覧いただけます。"}
         </p>
         <p class="text-ink-soft leading-relaxed">
           最新の活動の様子は、活動報告ページや各SNSでご覧いただけます。

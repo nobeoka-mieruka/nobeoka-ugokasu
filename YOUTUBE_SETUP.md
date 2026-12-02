@@ -4,6 +4,21 @@
 
 コード側の実装（Cloudflare Pages Functions・Cloudflare KVキャッシュ・トップページ「最新の動画」セクション・`/videos` ページ）はすでに完了しています。**残っているのは、この手順書に沿ったYouTube側でのID確認・APIキー発行と、Cloudflare Pagesへの登録作業のみです。**
 
+## 0. 現在の状態（チャンネルへのリンクのみ掲載中）
+
+福富千恵のYouTubeチャンネルへの**リンク**は、APIキーなしで掲載済みです（`src/data/socialLinks.ts` の `youtube` と `youtubeChannel`）。
+
+| 項目 | 値（2026-12-02 にチャンネルページで確認） |
+|---|---|
+| チャンネルURL | `https://www.youtube.com/@fukushinofukutomi` |
+| チャンネル名 | 福祉の福富（サイト上の表記：「福富千恵のYouTubeチャンネル「福祉の福富」」） |
+| チャンネルID | `UCNmfAGlmmdDv7mSBRhbg6ZQ`（公開情報。秘密情報ではありません） |
+| アップロード用プレイリストID | `UUNmfAGlmmdDv7mSBRhbg6ZQ`（チャンネルIDの `UC` を `UU` に置き換えたもの。下記の手順で念のため確認してください） |
+
+- 表示箇所：全ページ共通のSNSアイコン（フッター・スマートフォンのメニュー・1536px以上のヘッダー・お問い合わせページ）、トップページ「SNSでも最新情報を発信しています」、`/videos/` の「チャンネルを見る」、構造化データ（Organization・Person）の `sameAs`。
+- 動画の自動取得（下記1〜4）は**未設定**です。有効化には `YOUTUBE_API_KEY`（Google CloudでのAPIキー発行）が必要なため、承認を得てから設定してください。
+- `/videos/` は、掲載できる動画が1本も無い間は noindex・サイトマップ除外・メニュー非表示のままです（この切り替えは `src/data/videos.ts` への動画の登録だけで判定しています。自動取得を有効にしても、動画カードが表示されるだけで noindex 等は変わりません）。
+
 ---
 
 ## 1. 必要な環境変数
