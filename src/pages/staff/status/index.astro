@@ -9,7 +9,7 @@ import StaffPageHeader from "../../../components/staff/StaffPageHeader.astro";
 <BaseLayout title="サイトの状態｜執行部ポータル" description="ホームページの自動更新の状態を確認します。" path="/staff/status" noindex>
   <StaffPageHeader
     title="サイトの状態"
-    description="ホームページの自動更新（デプロイ・お知らせ・SNS取得・RSS）がうまく動いているかを確認できます。定期チェックは1時間ごとです。"
+    description="ホームページの自動更新（デプロイ・お知らせ・SNS取得・RSS）がうまく動いているかを確認できます。SNSの状態と公開中のビルドは表示のたびに確認します。定期チェック（GitHub Actions）は1時間ごとの予定ですが、遅れることがあります。"
   />
 
   <section class="py-10 sm:py-14">
@@ -32,9 +32,9 @@ import StaffPageHeader from "../../../components/staff/StaffPageHeader.astro";
       <ul data-status-items class="grid grid-cols-1 md:grid-cols-2 gap-4"></ul>
 
       <div class="space-y-3">
-        <h2 class="text-2xl font-bold text-ink">最近の異常の記録</h2>
-        <p class="text-sm text-ink-soft">定期チェックで「正常」から「要確認」「失敗」に変わったときの記録です（新しい順に最大10件）。</p>
-        <p data-status-history-empty class="hidden card text-center text-ink-soft">異常の記録はありません。</p>
+        <h2 class="text-2xl font-bold text-ink">最近の異常と復旧の記録</h2>
+        <p class="text-sm text-ink-soft">「正常」から「要確認」「失敗」に変わったとき（異常）と、「正常」に戻ったとき（復旧）の記録です。SNSの取得・定期同期は約3分ごとの同期のたびに、その他は定期チェックで記録します（新しい順に最大10件）。</p>
+        <p data-status-history-empty class="hidden card text-center text-ink-soft">異常と復旧の記録はありません。</p>
         <ul data-status-history class="divide-y divide-black/5 rounded-2xl bg-white ring-1 ring-black/5"></ul>
       </div>
 

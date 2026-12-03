@@ -10,7 +10,7 @@
 import type { PlatformSyncStatus, SocialPlatform } from "../src/types/social";
 import { auditStatement, AUDIT_SCHEMA_SQL, nowSeconds } from "./auditLog";
 import type { SocialSyncEnv } from "./env";
-import { readCache, readHeartbeat, type SyncErrorKind } from "./kv";
+import { postsSignature, readCache, readHeartbeat, type SyncErrorKind } from "./kv";
 import { runSocialSync, summarizeForLog } from "./socialSync";
 
 export const SNS_PLATFORMS = ["facebook", "instagram", "threads"] as const;
@@ -92,6 +92,11 @@ export interface SnsStatus {
   recentPosts: { platform: SocialPlatform; title: string; publishedAt: string; permalink: string }[];
   /** 手動同期が次に実行できる日時（UNIX秒）。すぐ実行できる場合は null */
   manualSyncAvailableAt: number | null;
+  /**
+   * 保存済みの投稿一覧の署名（公開API /api/social-feed の投稿一覧と同じ計算。公開中のHTMLとの照合に使う）。
+   * 投稿一覧が保存されていなければ null
+   */
+  postsSignature: string | null;
 }
 
 export async function readSnsStatus(env: SocialSyncEnv, db: D1Database): Promise<SnsStatus> {
@@ -124,6 +129,7 @@ export async function readSnsStatus(env: SocialSyncEnv, db: D1Database): Promise
       .slice(0, 10)
       .map((post) => ({ platform: post.platform, title: post.title, publishedAt: post.publishedAt, permalink: post.permalink })),
     manualSyncAvailableAt: lock !== null && lock > nowSeconds() ? lock : null,
+    postsSignature: cache ? (cache.signature ?? postsSignature(posts)) : null,
   };
 }
 
@@ -148,7 +154,7 @@ async function acquireCooldown(db: D1Database, now: number): Promise<boolean> {
 }
 
 export type ManualSyncResult =
-  | { ok: true; synced: boolean; checkedAt: string; counts: Record<SnsPlatform, number>; states: Record<SnsPlatform, SnsDisplayState> }
+  | { ok: true; synced: boolean; checkedAt: string; previousCheckedAt: string | null; counts: Record<SnsPlatform, number>; states: Record<SnsPlatform, SnsDisplayState> }
   | { ok: false; reason: "cooldown"; retryAt: number }
   | { ok: false; reason: "failed"; checkedAt: string };
 
@@ -167,7 +173,7 @@ export async function runManualSnsSync(env: SocialSyncEnv, db: D1Database, actor
     const counts = { facebook: result.facebookFetched, instagram: result.instagramFetched, threads: result.threadsFetched };
     const states = Object.fromEntries(SNS_PLATFORMS.map((p) => [p, displayState(configured[p], result.status[p])])) as Record<SnsPlatform, SnsDisplayState>;
     await audit({ ok: result.ok, ...counts });
-    return { ok: true, synced: result.ok, checkedAt: result.checkedAt, counts, states };
+    return { ok: true, synced: result.ok, checkedAt: result.checkedAt, previousCheckedAt: result.previousCheckedAt, counts, states };
   } catch (err) {
     console.error(JSON.stringify({ event: "staff-sns-sync-error", error: err instanceof Error ? err.name : "unknown" }));
     await audit({ ok: false, error: "exception" }).catch(() => undefined);

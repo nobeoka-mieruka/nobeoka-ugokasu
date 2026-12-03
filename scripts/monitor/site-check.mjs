@@ -7,7 +7,11 @@
 //   sns_build   … SNSの定期取得（/api/social-feed）は最新なのに、公開中のHTML（検索エンジンが読む内容）だけ古いままになっていないか
 //                 （判定は scripts/social-rebuild.mjs。再ビルドは既存の refresh-social-posts.yml が行う。ここでは再ビルドしない）
 //   dialogue_form … 意見交換会ページの申込受付の表示と、Googleフォームの実際の受付状態が一致しているか
+//   sns_fetch   … SNSの取得に失敗していないか（公開APIの status。トークン切れなどの種類は執行部ポータルで確認）
+//   sns_sync    … SNSの定期同期（Cloudflare Worker、約3分ごと）が止まっていないか（公開APIの checkedAt）
 // 結果は POST /api/admin/site-health に送り、執行部ポータルの「サイトの状態」（/staff/status/）に表示する。
+// 「失敗」の項目があれば、記録した後にジョブを失敗にする（GitHubの失敗通知メールのため）。
+// ※ SNSの取得・同期の異常と復旧は、この定期チェックを待たず、SNSの同期のたび（約3分ごと）にも記録される（server/siteHealth.ts）。
 // 送る内容は「種類・状態・短い説明」だけ。秘密キーはログに出さない。
 //
 // 環境変数
@@ -107,6 +111,51 @@ export function evaluateSnsBuild({ feed, manifest, now = Date.now() }) {
     status: "warning",
     summary: `SNSの定期取得は最新ですが、公開中のHTML（検索エンジン向け）が${STALE_HTML_MINUTES}分以上古いままです${builtAt}。GitHubのActionsタブで「Refresh social posts」の実行結果を確認してください。`,
   };
+}
+
+/** SNSの定期同期（約3分ごと）がこれより長く動いていなければ「要確認」・「失敗」（server/siteHealth.ts と同じ値。テストで一致を確認） */
+export const SNS_SYNC_STALE_MINUTES = 15;
+export const SNS_SYNC_DOWN_MINUTES = 60;
+const SNS_LABEL = { facebook: "Facebook", instagram: "Instagram", threads: "Threads" };
+
+/**
+ * SNSの取得（sns_fetch）と定期同期（sns_sync）の判定。公開API（/api/social-feed）の status・checkedAt だけを使う（秘密キー不要）。
+ * 取得失敗の種類（トークン切れなど）は公開APIに含めていないため、ここでは「失敗している」ことだけを知らせ、種類は執行部ポータルで確認する。
+ */
+export function evaluateSnsFeed({ feed, now = Date.now() }) {
+  if (!feed || typeof feed !== "object") {
+    const summary = "SNSの本番API（/api/social-feed）を読めませんでした。";
+    return [
+      { key: "sns_fetch", status: "warning", summary },
+      { key: "sns_sync", status: "warning", summary },
+    ];
+  }
+  const status = feed.status && typeof feed.status === "object" ? feed.status : {};
+  const failing = Object.keys(SNS_LABEL).filter((p) => status[p] === "error");
+  const fetchCheck = failing.length
+    ? {
+        key: "sns_fetch",
+        status: "error",
+        summary: `${failing.map((p) => SNS_LABEL[p]).join("・")}の投稿の取得に失敗しています。原因の種類（トークン切れなど）は執行部ポータルのSNS管理（/staff/sns/）で確認してください。`,
+      }
+    : { key: "sns_fetch", status: "ok", summary: "エラーはありません。" };
+
+  const checkedAt = typeof feed.checkedAt === "string" ? Date.parse(feed.checkedAt) : NaN;
+  let syncCheck;
+  if (!Number.isFinite(checkedAt)) {
+    syncCheck = { key: "sns_sync", status: "warning", summary: "SNSの定期取得の記録がありません。" };
+  } else {
+    const minutes = Math.max(0, (now - checkedAt) / 60000);
+    syncCheck =
+      minutes <= SNS_SYNC_STALE_MINUTES
+        ? { key: "sns_sync", status: "ok", summary: "約3分ごとに定期取得しています。" }
+        : {
+            key: "sns_sync",
+            status: minutes > SNS_SYNC_DOWN_MINUTES ? "error" : "warning",
+            summary: `SNSの定期取得が約${Math.round(minutes)}分実行されていません（最終：${formatJst(feed.checkedAt)}）。定期実行Worker（nobeoka-ugokasu-social-cron）を確認してください。`,
+          };
+  }
+  return [fetchCheck, syncCheck];
 }
 
 /**
@@ -240,11 +289,20 @@ export async function runChecks(env = process.env) {
     }),
     evaluateSnsBuild({ feed, manifest }),
     evaluateDialogueForm({ pageAccepting: dialoguePageAccepting(dialogueHtml), formAccepting: googleFormAccepting(formPage) }),
+    ...evaluateSnsFeed({ feed }),
   ];
 }
 
-async function main() {
-  const checks = await runChecks();
+/**
+ * 「失敗」があるときはジョブを失敗にする（GitHubの失敗通知メールを届けるため）。
+ * 執行部ポータルへの記録を済ませた後に判定する。「要確認」だけではジョブを失敗にしない。
+ */
+export function shouldFailJob(checks) {
+  return checks.some((c) => c.status === "error");
+}
+
+async function recordToPortal(checks) {
+  // 結果を画面（ログ）に出し、執行部ポータルへ記録する
   const mark = { ok: "正常", warning: "要確認", error: "失敗" };
   for (const c of checks) {
     const line = `[${mark[c.status]}] ${c.key}: ${c.summary}`;
@@ -280,6 +338,16 @@ async function main() {
     await new Promise((r) => setTimeout(r, 10000));
   }
   console.log("::warning::執行部ポータルへ記録できませんでした。次回の定期チェックで再度記録します。");
+}
+
+async function main() {
+  const checks = await runChecks();
+  await recordToPortal(checks);
+  if (shouldFailJob(checks)) {
+    // GitHubの失敗通知メールを届けるため、ジョブを失敗にする（記録は済んでいる。サイトの内容は何も変えない）
+    console.log("::error::「失敗」の項目があるため、このジョブを失敗として終了します（GitHubからの通知のため）。");
+    process.exitCode = 1;
+  }
 }
 
 // 直接実行したときだけ動く（テストに取り込まれたときは動かない）

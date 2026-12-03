@@ -17,7 +17,7 @@
   import { fetchSocialPosts } from "../services/socialPosts";
   import { createSocialPostCardElement } from "../scripts/socialPostCard";
   import { registerActivityImageFallback } from "../scripts/activityImageFallback";
-  import { getExistingActivityLinks, upsertSocialPostCard } from "../scripts/activityGrid";
+  import { getExistingActivityLinks, removeStaleSocialPostCards, upsertSocialPostCard } from "../scripts/activityGrid";
   import { applySnsLastUpdated } from "../utils/snsLastUpdated";
 
   const MAX_HOME_ACTIVITY_CARDS = 3;
@@ -28,8 +28,12 @@
     const grid = document.querySelector<HTMLElement>("[data-home-activity-grid]");
     const emptyState = document.querySelector<HTMLElement>("[data-home-activities-empty]");
 
-    const { posts, requestFailed, fetchFailed, updatedAt } = await fetchSocialPosts();
+    const { posts, requestFailed, fetchFailed, updatedAt, status } = await fetchSocialPosts();
     applySnsLastUpdated(updatedAt);
+
+    // SNSで削除された投稿（最新の同期結果に無いもの）は、次の再ビルドを待たずに画面から取り除く。
+    // 取得に失敗している・未設定のSNSの投稿は残す（activityGrid.ts の staleSocialPostKeys）。
+    if (grid && !requestFailed) removeStaleSocialPostCards(grid, posts, status);
 
     if (requestFailed || fetchFailed) {
       console.warn(
