@@ -68,7 +68,7 @@ export async function getActivityPhotos(): Promise<ActivityPhoto[]> {
 
   for (const activity of unified) {
     if (activity.kind === "website") {
-      const { data, slug } = activity.entry;
+      const { data, id: slug } = activity.entry;
       const candidates = [...(data.mainImage ? [data.mainImage] : []), ...data.images];
 
       for (const image of candidates) {

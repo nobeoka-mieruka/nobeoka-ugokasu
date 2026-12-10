@@ -135,7 +135,7 @@ const schemas = [
       {reports.length > 0 ? (
         <div class="grid gap-4 sm:grid-cols-2">
           {reports.map((r) => (
-            <VoiceReportCard slug={r.slug} title={r.data.title} theme={r.data.theme} lastUpdated={r.data.lastUpdated} responseCount={r.data.responseCount} />
+            <VoiceReportCard slug={r.id} title={r.data.title} theme={r.data.theme} lastUpdated={r.data.lastUpdated} responseCount={r.data.responseCount} />
           ))}
         </div>
       ) : (

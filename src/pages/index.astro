@@ -285,7 +285,7 @@ const showWelfareDialogue = todayInJapan() <= lastWelfareSession.eventDate;
             return (
               <div data-activity-card data-platforms="website" data-date={item.date.toISOString()}>
                 <ActivityCard
-                  slug={item.entry.slug}
+                  slug={item.entry.id}
                   title={item.entry.data.title}
                   date={item.entry.data.date}
                   category={item.entry.data.category}

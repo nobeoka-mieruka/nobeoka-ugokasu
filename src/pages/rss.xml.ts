@@ -6,7 +6,7 @@ import { siteConfig } from "../config/siteConfig";
 export const GET: APIRoute = async (context) => {
   // 並び順はトップページ・/news/ と同じ（掲載日の新しい順、同じ日はファイル名の昇順）
   const news = (await getCollection("news", ({ data }) => data.published)).sort(
-    (a, b) => b.data.date.getTime() - a.data.date.getTime() || (a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0),
+    (a, b) => b.data.date.getTime() - a.data.date.getTime() || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
   );
 
   return rss({
@@ -17,7 +17,7 @@ export const GET: APIRoute = async (context) => {
       title: entry.data.title,
       description: entry.data.summary,
       pubDate: entry.data.date,
-      link: `/news/${entry.slug}/`,
+      link: `/news/${entry.id}/`,
       categories: [entry.data.category],
     })),
     customData: `<language>ja</language>`,

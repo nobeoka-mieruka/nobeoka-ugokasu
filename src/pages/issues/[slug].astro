@@ -23,14 +23,14 @@ import type { BuildSocialPost } from "../../types/social";
 export async function getStaticPaths() {
   const entries = await getCollection("issues");
   return entries.map((entry) => ({
-    params: { slug: entry.slug },
+    params: { slug: entry.id },
     props: { entry },
   }));
 }
 
 const { entry } = Astro.props;
 const { Content } = await render(entry);
-const proposal = getVisionProposal(entry.slug);
+const proposal = getVisionProposal(entry.id);
 
 const relatedActivities = proposal
   ? buildRelatedActivities(proposal, {
@@ -51,7 +51,7 @@ const title = `${entry.data.title}｜福富千恵と延岡を動かす会`;
 const description = entry.data.description;
 const breadcrumbItems = [
   { name: "私たちの提言", path: "/vision" },
-  { name: entry.data.title, path: `/issues/${entry.slug}` },
+  { name: entry.data.title, path: `/issues/${entry.id}` },
 ];
 
 const accentClassMap = {
@@ -62,12 +62,12 @@ const accentClassMap = {
 const accentClass = accentClassMap[entry.data.accentColor];
 
 const schemas = [
-  webPageSchema({ path: `/issues/${entry.slug}`, name: title, description }),
+  webPageSchema({ path: `/issues/${entry.id}`, name: title, description }),
   buildBreadcrumbList(breadcrumbItems),
 ];
 ---
 
-<BaseLayout title={title} description={description} path={`/issues/${entry.slug}`} noindex={entry.data.draft} schemas={schemas}>
+<BaseLayout title={title} description={description} path={`/issues/${entry.id}`} noindex={entry.data.draft} schemas={schemas}>
   <Breadcrumb items={breadcrumbItems} />
   <HeroSection title={entry.data.title} description={description} eyebrow="私たちの提言" />
 

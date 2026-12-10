@@ -12,7 +12,7 @@ import { seoConfig } from "../../config/seoConfig";
 export async function getStaticPaths() {
   const entries = await getCollection("news", ({ data }) => data.published);
   return entries.map((entry) => ({
-    params: { slug: entry.slug },
+    params: { slug: entry.id },
     props: { entry },
   }));
 }
@@ -22,7 +22,7 @@ const { Content } = await render(entry);
 
 const title = `${entry.data.title}｜福富千恵と延岡を動かす会`;
 const description = entry.data.summary;
-const path = `/news/${entry.slug}`;
+const path = `/news/${entry.id}`;
 const breadcrumbItems = [
   { name: "お知らせ", path: "/news" },
   { name: entry.data.title, path },

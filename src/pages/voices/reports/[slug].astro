@@ -16,7 +16,7 @@ import { buildBreadcrumbList } from "../../../utils/seo";
 export async function getStaticPaths() {
   const entries = await getCollection("voice-reports", ({ data }) => data.published);
   return entries.map((entry) => ({
-    params: { slug: entry.slug },
+    params: { slug: entry.id },
     props: { entry },
   }));
 }
@@ -27,7 +27,7 @@ const { data } = entry;
 
 const title = `${data.title}｜分析結果｜福富千恵と延岡を動かす会`;
 const description = `${data.theme}に関する意見の分析結果です。募集方法や主な論点、寄せられた声の傾向をまとめています。`;
-const path = `/voices/reports/${entry.slug}`;
+const path = `/voices/reports/${entry.id}`;
 const breadcrumbItems = [
   { name: "みんなの声", path: "/voices" },
   { name: "分析結果一覧", path: "/voices/reports" },

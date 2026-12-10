@@ -637,10 +637,14 @@ Microsoft Edge（headless）を使用し、`npm run preview` で起動したビ�
 
 ## 既知の脆弱性について（npm audit）
 
-`npm audit` で、Astro 7.0.0未満に存在するXSS/SSRFに関する脆弱性情報（Advisory）が高リスクとして1件検出されます（依存する esbuild の脆弱性を含む）。
+2026年12月に Astro 7.5.0・sharp 0.35.6 へ更新し、`npm audit` の critical / high はすべて解消しました。
 
-**対応方針**：本サイトは `output: "static"` の完全な静的サイトであり、SSR（サーバーサイドレンダリング）やServer Islandsを一切使用していません。該当する脆弱性は、SSRのリクエスト処理時（不正なスロット名・Hostヘッダー等）や `astro dev` の開発サーバー実行時に関わるものが中心で、静的ビルド後の公開ファイルには影響しません。
+残っているのは moderate 4件（Astro が内部で使う SVG 最適化ライブラリ svgo → css-select → css-what の連鎖）です。上流（Astro・svgo）に修正版がまだ無いため、`npm audit fix --force` は使わず、Astro の更新を待って対応します（`--force` を使うと Astro 5.15.9 への逆戻りが提案されるため、実行しないでください）。
 
-また、修正版（Astro 7系）は本サイトが使用する `@astrojs/tailwind` が現時点で未対応（peer dependencyが `^5.0.0` まで）のため、アップグレードするとTailwind CSSの統合が壊れてしまいます。
+### Astro 7 への更新で変えたこと（2026年12月）
 
-以上を踏まえ、今回はAstro 5.18.2を維持しています。`@astrojs/tailwind`がAstro 7に対応した際、またはTailwind CSS v4（`@tailwindcss/vite`）への移行と合わせて、将来的にアップグレードを検討してください。
+- **Tailwind CSS は v3 のまま**：旧 `@astrojs/tailwind` 統合は Astro 6 以降に非対応（peer dependency が Astro 5 まで）のため削除し、同じ処理（PostCSS の `tailwindcss` → `autoprefixer`）を `astro.config.mjs` の `vite.css.postcss` に直接書いています。Tailwind v4（`@tailwindcss/vite`）へ移行すると既定値の変更で見た目が変わるおそれがあるため、移行する場合は見た目の比較とあわせて別途行ってください。
+- **コンテンツコレクション**：設定ファイルは `src/content.config.ts`。各コレクションは `glob()` ローダーで `src/content/<名前>/*.md`（先頭が `_` のテンプレートは除外）を読み込みます。URLに使う値は `entry.slug` ではなく `entry.id`（ファイル名から作られ、従来の slug と同じ値）です。スキーマの `z` は `astro/zod`（Zod 4）から読み込みます。
+- **HTMLの空白圧縮**：Astro 7 で `compressHTML` の既定値が `"jsx"` に変わり、要素間の空白が消えて表示が変わるため、`compressHTML: true` を明示しています。
+- **Node.js**：Astro 7.5 は Node.js 22.23.4 以上が必要です（CI は Node 24）。
+- **テスト用の esbuild**：`test:*` が使う `esbuild` を devDependencies に明示しました（以前は Astro 経由で間接的に入っていたため）。

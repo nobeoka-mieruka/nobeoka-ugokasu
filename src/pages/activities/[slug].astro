@@ -16,7 +16,7 @@ import { warnIfMissingSlug } from "../../utils/devWarn";
 export async function getStaticPaths() {
   const entries = await getCollection("activities", ({ data }) => data.published);
   return entries.map((entry) => ({
-    params: { slug: entry.slug },
+    params: { slug: entry.id },
     props: { entry },
   }));
 }
@@ -26,7 +26,7 @@ const { Content } = await render(entry);
 
 const title = `${entry.data.title}｜活動報告｜福富千恵と延岡を動かす会`;
 const description = entry.data.summary;
-const path = `/activities/${entry.slug}`;
+const path = `/activities/${entry.id}`;
 const breadcrumbItems = [
   { name: "活動報告", path: "/activities" },
   { name: entry.data.title, path },
@@ -40,7 +40,7 @@ const relatedVoiceTheme = entry.data.relatedVoiceTheme ? getVoiceTheme(entry.dat
 if (entry.data.relatedVoiceTheme) {
   warnIfMissingSlug(
     Boolean(relatedVoiceTheme),
-    `activities/${entry.slug} の relatedVoiceTheme`,
+    `activities/${entry.id} の relatedVoiceTheme`,
     entry.data.relatedVoiceTheme,
   );
 }
