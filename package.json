@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "test": "npm run build && node scripts/run-all-tests.mjs",
     "predev": "node scripts/generate-build-info.mjs && node scripts/sync-social-posts.mjs",
     "dev": "astro dev",
     "start": "astro dev",
