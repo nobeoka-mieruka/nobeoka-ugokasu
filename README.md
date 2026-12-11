@@ -65,14 +65,16 @@ Error: Cannot find native binding. ... Cannot find module '@astrojs/compiler-bin
 **SAC・Defender などのセキュリティ設定は変更しません。** 代わりに、同じ版の WebAssembly 版コンパイラー（`@astrojs/compiler-binding-wasm32-wasi`）を追加します。Astro はネイティブ版を読み込めないと WebAssembly 版へ自動で切り替えます。
 
 ```powershell
-npm ci
-npm run setup:windows   # 読み込めないモジュールだけ WebAssembly 版を追加する（package.json・package-lock.json は変わらない）
+npm ci                  # 直後に setup:windows が自動で動く（postinstall）
 npm run dev             # http://localhost:4321
 npm run build
 npm test
 ```
 
-- `npm ci` / `npm install` を実行すると追加した WebAssembly 版は消えます。そのたびに `npm run setup:windows` をもう一度実行してください（何度実行しても問題ありません）。
+- `npm ci` / `npm install` を実行すると追加した WebAssembly 版は消えますが、実行し忘れが起きないよう次の3か所で自動的に入れ直します（何度実行しても問題ありません）。
+  - `postinstall`：`npm ci` / `npm install` の直後。失敗しても install 自体は止めません。
+  - `predev` / `prebuild`：`npm run dev` / `npm run build`（`npm test` を含む）の直前。それでも読み込めないときは理由を表示して止まります。
+  - 手動で直すときは `npm run setup:windows`。`npm ci --ignore-scripts` のときは postinstall が動かないため、dev・build の直前に入れ直されます。
 - 実行中に `ExperimentalWarning: WASI is an experimental feature` と表示されることがありますが、問題ありません。
 - `npm run setup:windows` は Windows 以外（CI・Cloudflare Pages）では何もしません。本番のビルドは従来どおりネイティブ版で行われます。
 - 出力は同じです：WebAssembly 版でビルドした `dist` を Cloudflare Pages のプレビュー（Linux・ネイティブ版）と比べ、CSS・JavaScript は全ファイル一致、HTML も SNS 投稿の取得時刻・日付・Cloudflare が後から挿入する解析タグ以外は一致することを確認しました（2026-12-11）。
