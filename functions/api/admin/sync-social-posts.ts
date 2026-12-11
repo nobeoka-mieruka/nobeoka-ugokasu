@@ -61,6 +61,10 @@ export const onRequestPost: PagesFunction<SocialSyncEnv> = async (context) => {
         imagesDownloaded: result.imagesDownloaded,
         imagesFailed: result.imagesFailed,
         skippedReason: result.skippedReason ?? null,
+        // KVへ書き込んだもの（cache / heartbeat / none）と理由。書き込みに失敗しても保存済みの投稿は表示され続ける
+        persisted: result.persisted,
+        writeReason: result.writeReason,
+        kvWriteFailed: result.kvWriteFailed,
       }),
       { status: 200, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } },
     );

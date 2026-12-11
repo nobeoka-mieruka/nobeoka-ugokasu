@@ -34,9 +34,14 @@ export const GA4_SCOPE = "https://www.googleapis.com/auth/analytics.readonly";
 export const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
 const DATA_API_BASE = "https://analyticsdata.googleapis.com/v1beta/properties/";
 
-/** キャッシュの有効期間（秒） */
-export const REPORT_CACHE_TTL_SECONDS = 60 * 60;
-export const TODAY_CACHE_TTL_SECONDS = 15 * 60;
+/**
+ * キャッシュの有効期間（秒）。キャッシュはSNS同期と同じKV名前空間に保存し、取得し直すたびにKVへ1回書き込む。
+ * Cloudflare KV 無料プランの書き込み上限（アカウント全体で1日1,000回）を使い過ぎないよう長めにしている。
+ *  ・昨日までの期間（7日・30日・90日・期間指定）… 確定済みのデータのため6時間
+ *  ・今日 … 集計途中のため30分
+ */
+export const REPORT_CACHE_TTL_SECONDS = 6 * 60 * 60;
+export const TODAY_CACHE_TTL_SECONDS = 30 * 60;
 /** 期間指定で選べる最大日数 */
 export const MAX_RANGE_DAYS = 400;
 /** GA4でデータを取得できる最も古い日付 */
