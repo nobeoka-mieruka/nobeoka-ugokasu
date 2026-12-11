@@ -11,16 +11,25 @@
 // - SAC・Defender などのセキュリティ設定は一切変更しない
 // - package.json・package-lock.json は変更しない（npm install --no-save）
 // - Windows 以外（CI・Cloudflare Pages）では何もしない
-// - npm ci / npm install のたびに WebAssembly 版は消えるため、その後にもう一度実行する
+// - npm ci / npm install のたびに WebAssembly 版は消えるため、その後にもう一度実行する必要がある。
+//   実行し忘れを防ぐため、次の3か所から自動で呼ばれる（package.json）。
+//     postinstall（npm ci・npm install の直後。失敗しても install 自体は止めない：--postinstall）
+//     predev・prebuild（dev・build の直前。読み込めないままなら、分かる説明を出して止める）
+//   読み込めるときは1秒ほどで終わる。
 //
-// 使い方：npm ci の後に、リポジトリの最上位フォルダで `npm run setup:windows`
+// 使い方：手動で実行するときは、リポジトリの最上位フォルダで `npm run setup:windows`
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 
+const postinstall = process.argv.includes("--postinstall");
+
 if (process.platform !== "win32") {
-  console.log("[setup-windows-sac] Windows 以外のため何もしません。");
+  if (!postinstall) console.log("[setup-windows-sac] Windows 以外のため何もしません。");
   process.exit(0);
 }
+
+// このスクリプトの中の npm install から、もう一度 postinstall が呼ばれたときは何もしない（入れ子の防止）
+if (process.env.SETUP_WINDOWS_SAC_RUNNING === "1") process.exit(0);
 
 // napi-rs 製で、Astro のビルド・開発サーバーが読み込むネイティブモジュール
 const targets = [
@@ -64,6 +73,7 @@ for (const { pkg, wasi } of targets) {
   const r = spawnSync("npm", ["install", "--no-save", "--force", "--no-audit", "--no-fund", `${wasi}@${v}`], {
     stdio: "inherit",
     shell: true,
+    env: { ...process.env, SETUP_WINDOWS_SAC_RUNNING: "1" },
   });
   if (r.status !== 0 || !canLoad(pkg)) {
     console.error(`[setup-windows-sac] ${pkg} を読み込めませんでした。README の「Windows（Smart App Control 有効）での開発」を確認してください。`);
@@ -73,4 +83,9 @@ for (const { pkg, wasi } of targets) {
   }
 }
 
+if (failed && postinstall) {
+  // install 自体は止めない。dev・build の直前（predev・prebuild）にもう一度試し、だめならそこで止まる
+  console.warn("[setup-windows-sac] 準備が終わっていません。npm run setup:windows をもう一度実行してください。");
+  process.exit(0);
+}
 process.exit(failed ? 1 : 0);
