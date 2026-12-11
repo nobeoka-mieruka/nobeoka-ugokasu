@@ -3,7 +3,7 @@ import type { SocialSyncEnv } from "./env";
 import { fetchFacebookPosts, fetchInstagramMedia } from "./metaClient";
 import { fetchThreadsPosts } from "./threadsClient";
 import { normalizeFacebookPost, normalizeInstagramMedia, normalizeThreadsPost } from "./normalize";
-import { postsSignature, readCache, readHeartbeat, writeCache, writeHeartbeat } from "./kv";
+import { MIN_SYNC_WRITE_INTERVAL_MS, postsSignature, readFeedState, SYNC_STATE_REFRESH_MS, writeCache, writeHeartbeat } from "./kv";
 import type { PlatformSyncRecord, SocialSyncHeartbeat, SyncErrorKind } from "./kv";
 import { mirrorPostImages } from "./socialImages";
 
@@ -125,6 +125,107 @@ export interface SocialSyncResult {
   instagramError: string | null;
   threadsError: string | null;
   skippedReason?: string;
+  /** 今回KVへ書き込んだもの（"cache"＝投稿一覧と同期の記録、"heartbeat"＝同期の記録だけ、"none"＝書き込みなし） */
+  persisted: "cache" | "heartbeat" | "none";
+  /** 書き込んだ・見送った理由（ログ・動作確認用） */
+  writeReason: SyncWriteReason;
+  /** KVへの書き込みに失敗したか（1日の書き込み上限に達した場合など）。保存済みの投稿はそのまま表示され続ける */
+  kvWriteFailed: boolean;
+}
+
+export type SyncWriteReason =
+  | "first_cache"
+  | "new_posts"
+  | "images_saved"
+  | "content_changed"
+  | "first_heartbeat"
+  | "status_changed"
+  | "refresh"
+  | "unchanged"
+  | "throttled";
+
+export interface SyncWritePlan {
+  /** 投稿一覧（同期の記録を含む）を書き込む */
+  cache: boolean;
+  /** 同期の記録（heartbeat）だけを書き込む */
+  heartbeat: boolean;
+  reason: SyncWriteReason;
+}
+
+export interface SyncWritePlanInput {
+  nowMs: number;
+  hasPreviousCache: boolean;
+  /** 投稿一覧の署名が、保存済みのものから変わったか */
+  contentChanged: boolean;
+  /** 保存済みに無い投稿IDが含まれるか（新しい投稿） */
+  newPostAdded: boolean;
+  /** 今回KVへ保存した画像の数（投稿一覧を書き込まないと、次回また保存し直すことになる） */
+  imagesDownloaded: number;
+  /** 最後に保存された同期の記録 */
+  previousSync: SocialSyncHeartbeat | null;
+  /** 今回の同期の記録 */
+  nextSync: SocialSyncHeartbeat;
+}
+
+function timeOf(value: string | null | undefined): number {
+  const ms = value ? Date.parse(value) : Number.NaN;
+  return Number.isFinite(ms) ? ms : Number.NEGATIVE_INFINITY;
+}
+
+/** 画面・判定に影響する変化（取得の成否・失敗の種類）。最終成功日時が進んだだけなら変化とみなさない */
+export function syncStatusChanged(previous: SocialSyncHeartbeat | null, next: SocialSyncHeartbeat): boolean {
+  if (!previous) return true;
+  if (statusChanged(previous.status, next.status)) return true;
+  for (const platform of ["facebook", "instagram", "threads"] as const) {
+    const a = previous.platforms?.[platform]?.errorKind ?? null;
+    const b = next.platforms?.[platform]?.errorKind ?? null;
+    if (a !== b) return true;
+  }
+  return false;
+}
+
+/**
+ * 今回の同期でKVへ何を書き込むかを決める（KVの書き込み回数を抑えるための中心となる判定）。
+ * ・投稿一覧が変わった：初回・新しい投稿・画像を保存した回はすぐ書き込む。本文の編集などは前回の書き込みから10分以上空ける
+ * ・投稿一覧が変わらない：取得の成否が変わったら（10分以上空けて）、または前回の書き込みから30分たったら、同期の記録だけを書き込む
+ * 投稿一覧を書き込む回は同期の記録も同じ値に含めるため、1回の同期での書き込みは最大1回（画像を除く）。
+ */
+export function planSyncWrites(input: SyncWritePlanInput): SyncWritePlan {
+  const last = timeOf(input.previousSync?.checkedAt);
+  // 保存済みの日時が未来（時計のずれ）なら、間隔が空いたものとして扱う（書き込みが止まり続けないように）
+  const sinceLast = last > input.nowMs ? Number.POSITIVE_INFINITY : input.nowMs - last;
+  const intervalElapsed = sinceLast >= MIN_SYNC_WRITE_INTERVAL_MS;
+
+  if (input.contentChanged) {
+    if (!input.hasPreviousCache) return { cache: true, heartbeat: false, reason: "first_cache" };
+    if (input.newPostAdded) return { cache: true, heartbeat: false, reason: "new_posts" };
+    if (input.imagesDownloaded > 0) return { cache: true, heartbeat: false, reason: "images_saved" };
+    if (intervalElapsed) return { cache: true, heartbeat: false, reason: "content_changed" };
+    // 変化は次回以降の同期（前回の書き込みから10分後）で保存される
+    return { cache: false, heartbeat: false, reason: "throttled" };
+  }
+  if (!input.previousSync) return { cache: false, heartbeat: true, reason: "first_heartbeat" };
+  const statusDiffers = syncStatusChanged(input.previousSync, input.nextSync);
+  if (statusDiffers && intervalElapsed) return { cache: false, heartbeat: true, reason: "status_changed" };
+  if (sinceLast >= SYNC_STATE_REFRESH_MS) return { cache: false, heartbeat: true, reason: "refresh" };
+  return { cache: false, heartbeat: false, reason: statusDiffers ? "throttled" : "unchanged" };
+}
+
+/** KVへの書き込みを1回行う。失敗（1日の書き込み上限など）しても例外を外へ出さず、false を返す */
+async function tryWrite(what: string, write: () => Promise<unknown>): Promise<boolean> {
+  try {
+    await write();
+    return true;
+  } catch (err) {
+    // eslint-disable-next-line no-console
+    console.error(JSON.stringify({ event: "social-sync-kv-write-failed", what, reason: err instanceof Error ? err.message.slice(0, 200) : "unknown_error" }));
+    return false;
+  }
+}
+
+export interface SocialSyncDeps {
+  /** 現在時刻（テスト用） */
+  now?: () => number;
 }
 
 /**
@@ -136,14 +237,16 @@ export interface SocialSyncResult {
  * - 認証情報が未設定のプラットフォームは呼び出さずスキップする（エラーにしない）
  * - SNSごとに取得を分離し、1つが失敗しても他のSNSの結果だけで更新する
  * - 失敗・未設定のSNSは、直前に正常取得できていた投稿をそのまま引き継ぐ（last known good）
- * - 投稿一覧の内容が変わったときだけキャッシュを書き込む（変化が無ければ書き込まない）
+ * - KVへの書き込みは planSyncWrites が決めたときだけ（変化が無ければ書き込まない）
+ * - KVへの書き込みに失敗しても例外にせず、保存済みの投稿をそのまま表示し続ける（kvWriteFailed）
  */
-export async function runSocialSync(env: SocialSyncEnv): Promise<SocialSyncResult> {
+export async function runSocialSync(env: SocialSyncEnv, deps: SocialSyncDeps = {}): Promise<SocialSyncResult> {
   const limit = parseLimit(env.SOCIAL_POST_LIMIT);
   const apiVersion = env.META_GRAPH_API_VERSION;
   const token = env.META_ACCESS_TOKEN;
-  const checkedAt = new Date().toISOString();
-  const [previous, previousHeartbeat] = await Promise.all([readCache(env), readHeartbeat(env)]);
+  const nowMs = (deps.now ?? Date.now)();
+  const checkedAt = new Date(nowMs).toISOString();
+  const { cache: previous, sync: previousSync } = await readFeedState(env);
 
   // 3つのSNSは互いに独立して同時に取得する（1つの失敗・遅延が他へ波及しない）
   const [facebook, instagram, threads] = await Promise.all([
@@ -170,8 +273,9 @@ export async function runSocialSync(env: SocialSyncEnv): Promise<SocialSyncResul
     threads: statusFor(threads.attempted, succeeded(threads)),
   };
   const anySucceeded = succeeded(facebook) || succeeded(instagram) || succeeded(threads);
-  const lastSuccessAt = anySucceeded ? checkedAt : (previousHeartbeat?.lastSuccessAt ?? null);
-  const platforms = nextPlatformRecords(previousHeartbeat, { facebook, instagram, threads }, checkedAt);
+  const lastSuccessAt = anySucceeded ? checkedAt : (previousSync?.lastSuccessAt ?? null);
+  const platforms = nextPlatformRecords(previousSync, { facebook, instagram, threads }, checkedAt);
+  const nextSync: SocialSyncHeartbeat = { checkedAt, lastSuccessAt, status, platforms };
 
   const baseResult = {
     checkedAt,
@@ -186,8 +290,17 @@ export async function runSocialSync(env: SocialSyncEnv): Promise<SocialSyncResul
   const previousPosts = previous?.posts ?? [];
 
   if (!anySucceeded) {
-    // 全SNSが未設定または失敗。保存済みの投稿は一切変更せず、実行状況だけを記録する。
-    await writeHeartbeat(env, { checkedAt, lastSuccessAt, status, platforms });
+    // 全SNSが未設定または失敗。保存済みの投稿は一切変更せず、必要なときだけ実行状況を記録する。
+    const plan = planSyncWrites({
+      nowMs,
+      hasPreviousCache: Boolean(previous),
+      contentChanged: false,
+      newPostAdded: false,
+      imagesDownloaded: 0,
+      previousSync,
+      nextSync,
+    });
+    const written = plan.heartbeat ? await tryWrite("heartbeat", () => writeHeartbeat(env, nextSync)) : null;
     const noneAttempted = !facebook.attempted && !instagram.attempted && !threads.attempted;
     return {
       ok: false,
@@ -200,6 +313,9 @@ export async function runSocialSync(env: SocialSyncEnv): Promise<SocialSyncResul
       imagesDownloaded: 0,
       imagesFailed: 0,
       skippedReason: noneAttempted ? "no_credentials_configured" : "all_platforms_failed",
+      persisted: written ? "heartbeat" : "none",
+      writeReason: plan.reason,
+      kvWriteFailed: written === false,
     };
   }
 
@@ -224,14 +340,27 @@ export async function runSocialSync(env: SocialSyncEnv): Promise<SocialSyncResul
     .sort((a, b) => new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime())
     .slice(0, limit * 3);
 
-  const mirrored = await mirrorPostImages(env, merged, previousPosts);
+  const mirrored = await mirrorPostImages(env, merged, previousPosts, nowMs);
   const signature = postsSignature(mirrored.posts);
   const changed = signature !== (previous?.signature ?? postsSignature(previousPosts)) || !previous;
+  const previousIds = new Set(previousPosts.map((p) => `${p.platform}:${p.id}`));
+  const newPostAdded = mirrored.posts.some((p) => !previousIds.has(`${p.platform}:${p.id}`));
 
-  if (changed || statusChanged(previous?.status, status)) {
-    await writeCache(env, mirrored.posts, status, signature);
+  const plan = planSyncWrites({
+    nowMs,
+    hasPreviousCache: Boolean(previous),
+    contentChanged: changed,
+    newPostAdded,
+    imagesDownloaded: mirrored.downloaded,
+    previousSync,
+    nextSync,
+  });
+  let written: boolean | null = null;
+  if (plan.cache) {
+    written = await tryWrite("cache", () => writeCache(env, mirrored.posts, status, signature, nextSync, checkedAt));
+  } else if (plan.heartbeat) {
+    written = await tryWrite("heartbeat", () => writeHeartbeat(env, nextSync));
   }
-  await writeHeartbeat(env, { checkedAt, lastSuccessAt, status, platforms });
 
   return {
     ok: true,
@@ -243,6 +372,9 @@ export async function runSocialSync(env: SocialSyncEnv): Promise<SocialSyncResul
     savedCount: mirrored.posts.length,
     imagesDownloaded: mirrored.downloaded,
     imagesFailed: mirrored.failed,
+    persisted: written ? (plan.cache ? "cache" : "heartbeat") : "none",
+    writeReason: plan.reason,
+    kvWriteFailed: written === false || mirrored.writeFailed,
   };
 }
 
@@ -276,5 +408,8 @@ export function summarizeForLog(result: SocialSyncResult): Record<string, unknow
     instagramErrorKind: result.instagramError ? classifySyncError(result.instagramError) : null,
     threadsErrorKind: result.threadsError ? classifySyncError(result.threadsError) : null,
     skippedReason: result.skippedReason ?? null,
+    persisted: result.persisted,
+    writeReason: result.writeReason,
+    kvWriteFailed: result.kvWriteFailed,
   };
 }

@@ -5,15 +5,14 @@
 
 import type { SocialFeedStatus, SocialPostsResponse } from "../src/types/social";
 import type { SocialSyncEnv } from "./env";
-import { readCache, readHeartbeat, toPublicPost } from "./kv";
-
-/** 定期同期がこれより長く実行されていない場合は「古い」とみなす */
-const STALE_AFTER_MS = 15 * 60 * 1000;
+import { readFeedState, SYNC_STALE_AFTER_MS, toPublicPost } from "./kv";
 
 const DEFAULT_STATUS: SocialFeedStatus = { facebook: "not_configured", instagram: "not_configured", threads: "not_configured" };
 
 export async function getSocialFeed(env: SocialSyncEnv): Promise<SocialPostsResponse> {
-  const [cached, heartbeat] = await Promise.all([readCache(env), readHeartbeat(env)]);
+  // KVの書き込み回数を抑えるため、同期の記録は毎回ではなく変化があったとき・30分ごとに保存される
+  //（server/kv.ts）。checkedAt は「最後に保存された同期の日時」で、最大30分ほど前の値になる。
+  const { cache: cached, sync: heartbeat } = await readFeedState(env);
 
   const status = heartbeat?.status ?? cached?.status ?? DEFAULT_STATUS;
   const statuses = [status.facebook, status.instagram, status.threads];
@@ -22,7 +21,7 @@ export async function getSocialFeed(env: SocialSyncEnv): Promise<SocialPostsResp
   const fetchFailed = attempted.length > 0 && attempted.every((s) => s === "error");
 
   const checkedAt = heartbeat?.checkedAt ?? null;
-  const checkedTooLongAgo = !checkedAt || Date.now() - Date.parse(checkedAt) > STALE_AFTER_MS;
+  const checkedTooLongAgo = !checkedAt || Date.now() - Date.parse(checkedAt) > SYNC_STALE_AFTER_MS;
 
   return {
     posts: (cached?.posts ?? []).map(toPublicPost),

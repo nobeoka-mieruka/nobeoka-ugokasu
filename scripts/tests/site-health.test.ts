@@ -367,8 +367,11 @@ await test("17. 新しいチェック（sns_build・dialogue_form）を受け付
   assert.match(byKey(status, "sns_build_time").summary, /6件/);
   assert.equal(byKey(status, "sns_build").state, "warning", "定期チェックの記録がまだ無い");
   assert.equal(byKey(status, "dialogue_form").state, "warning");
-  const later = await readSiteStatus(env, ORIGIN, Math.floor(Date.parse("2026-11-08T14:30:00Z") / 1000));
-  assert.equal(byKey(later, "sns_last_sync").state, "warning", "15分以上同期していない");
+  // 同期の記録は変化が無ければ30分ごとにしか保存しない（KVの書き込み回数の上限対策）ため、35分前でも正常
+  const quiet = await readSiteStatus(env, ORIGIN, Math.floor(Date.parse("2026-11-08T14:30:00Z") / 1000));
+  assert.equal(byKey(quiet, "sns_last_sync").state, "ok", "35分前の記録は正常の範囲");
+  const later = await readSiteStatus(env, ORIGIN, Math.floor(Date.parse("2026-11-08T15:00:00Z") / 1000));
+  assert.equal(byKey(later, "sns_last_sync").state, "warning", "60分以上記録が更新されていない");
 });
 
 // ---- 執行部ポータルの強化（夜間作業） ----

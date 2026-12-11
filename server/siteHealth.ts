@@ -13,6 +13,7 @@
 import { auditStatement, AUDIT_SCHEMA_SQL, nowSeconds } from "./auditLog";
 import type { AssetsEnv, SocialSyncEnv } from "./env";
 import { readSnsStatus } from "./snsAdmin";
+import { SYNC_STALE_AFTER_MS } from "./kv";
 import { ensureNewsSchema } from "./newsItems";
 
 export type HealthState = "ok" | "warning" | "error";
@@ -23,8 +24,12 @@ export type MonitorCheckKey = (typeof MONITOR_CHECKS)[number];
 
 /** 定期チェックがこれより長く動いていなければ「要確認」（定期チェックは1時間ごと） */
 export const MONITOR_STALE_SECONDS = 3 * 60 * 60;
-/** SNSの定期取得（約3分ごと）がこれより長く動いていなければ「要確認」 */
-export const SNS_SYNC_STALE_SECONDS = 15 * 60;
+/**
+ * SNSの定期取得の記録がこれより古ければ「要確認」。定期取得は約3分ごとだが、KVの書き込み回数を抑えるため
+ * 記録は変化があったとき・30分ごとにだけ保存する（server/kv.ts）。公開API（/api/social-feed）の stale と同じ基準
+ */
+export const SNS_SYNC_STALE_SECONDS = SYNC_STALE_AFTER_MS / 1000;
+const SNS_SYNC_STALE_MINUTES = Math.round(SNS_SYNC_STALE_SECONDS / 60);
 export const MONITOR_ACTOR = "system:site-monitor";
 const MONITOR_RUN_KEY = "monitor";
 const SUMMARY_MAX = 300;
@@ -315,7 +320,7 @@ export async function readSiteStatus(env: SiteStatusEnv, origin: string, now = n
   });
 
   // 「最終同期」「最新投稿」「最終ビルド」は別々の日時として表示する
-  //   最終同期   … SNSの定期取得（約3分ごと）を最後に実行した日時。閲覧者の画面（実行時API）はこの内容で最新になる
+  //   最終同期   … SNSの定期取得（約3分ごと）の記録を最後に保存した日時（変化が無ければ30分ごとに保存）。閲覧者の画面（実行時API）はこの内容で最新になる
   //   最終ビルド … 公開中のHTML（検索エンジンが読む内容）に含まれるSNS投稿を取り込んだ日時
   const lastSync = sns?.lastCheckedAt ?? null;
   const syncAgeSeconds = lastSync ? now - Math.floor(Date.parse(lastSync) / 1000) : null;
@@ -327,8 +332,8 @@ export async function readSiteStatus(env: SiteStatusEnv, origin: string, now = n
       syncAgeSeconds === null
         ? "SNSの定期取得の記録がありません。"
         : syncAgeSeconds <= SNS_SYNC_STALE_SECONDS
-          ? "約3分ごとの定期取得を最後に実行した日時です（取得の成否は「SNS取得エラー」を参照）。"
-          : "SNSの定期取得が15分以上実行されていません。定期実行Worker（nobeoka-ugokasu-social-cron）を確認してください。",
+          ? "約3分ごとの定期取得の記録を最後に保存した日時です（変化が無いときは30分ごとに保存。取得の成否は「SNS取得エラー」を参照）。"
+          : `SNSの定期取得の記録が${SNS_SYNC_STALE_MINUTES}分以上更新されていません。定期実行Worker（nobeoka-ugokasu-social-cron）、またはCloudflare KVの1日の書き込み上限を確認してください。`,
     at: lastSync,
   });
   items.push(
