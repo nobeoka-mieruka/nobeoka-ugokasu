@@ -10,6 +10,7 @@ Astro + TypeScript + Tailwind CSSで構築された静的サイトで、Cloudfla
 ## 目次
 
 1. [サイトを起動する方法](#1-サイトを起動する方法)
+   - [Windows（Smart App Control 有効）での開発](#windowssmart-app-control-有効での開発)
 2. [文章を変更する方法](#2-文章を変更する方法)
 3. [プロフィールを変更する方法](#3-プロフィールを変更する方法)
 4. [写真を変更する方法](#4-写真を変更する方法)
@@ -50,6 +51,32 @@ npm run dev
 ブラウザで `http://localhost:4321` を開くとサイトが確認できます。ファイルを保存すると自動で画面が更新されます。
 
 停止するには、ターミナルで `Ctrl + C` を押してください。
+
+### Windows（Smart App Control 有効）での開発
+
+Astro 7 は Rust 製のネイティブモジュール（`.node` ファイル）を使います。Windows 11 の Smart App Control（SAC）が有効だと、署名の無いネイティブモジュールの読み込みが止められ、`npm run dev` / `npm run build` が次のエラーで失敗することがあります。
+
+```text
+Error: Cannot find native binding. ... Cannot find module '@astrojs/compiler-binding-wasm32-wasi'
+```
+
+2026年12月時点で止められるのは `@astrojs/compiler-binding-win32-x64-msvc`（Astro のコンパイラー）だけです（イベント ビューアー → アプリケーションとサービス ログ → Microsoft → Windows → CodeIntegrity → Operational に記録されます）。rolldown・lightningcss・sharp・satteri・esbuild は読み込めています。
+
+**SAC・Defender などのセキュリティ設定は変更しません。** 代わりに、同じ版の WebAssembly 版コンパイラー（`@astrojs/compiler-binding-wasm32-wasi`）を追加します。Astro はネイティブ版を読み込めないと WebAssembly 版へ自動で切り替えます。
+
+```powershell
+npm ci
+npm run setup:windows   # 読み込めないモジュールだけ WebAssembly 版を追加する（package.json・package-lock.json は変わらない）
+npm run dev             # http://localhost:4321
+npm run build
+npm test
+```
+
+- `npm ci` / `npm install` を実行すると追加した WebAssembly 版は消えます。そのたびに `npm run setup:windows` をもう一度実行してください（何度実行しても問題ありません）。
+- 実行中に `ExperimentalWarning: WASI is an experimental feature` と表示されることがありますが、問題ありません。
+- `npm run setup:windows` は Windows 以外（CI・Cloudflare Pages）では何もしません。本番のビルドは従来どおりネイティブ版で行われます。
+- 出力は同じです：WebAssembly 版でビルドした `dist` を Cloudflare Pages のプレビュー（Linux・ネイティブ版）と比べ、CSS・JavaScript は全ファイル一致、HTML も SNS 投稿の取得時刻・日付・Cloudflare が後から挿入する解析タグ以外は一致することを確認しました（2026-12-11）。
+- 今後の更新で lightningcss や sharp まで止められた場合、これらには WebAssembly 版への自動切り替えがありません。そのときは WSL2（Ubuntu）や GitHub Codespaces など Linux 環境で `npm ci && npm run dev` を実行してください（WSL2 にはディストリビューションのインストールが必要です）。
 
 ---
 
