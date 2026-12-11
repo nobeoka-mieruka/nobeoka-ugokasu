@@ -28,7 +28,7 @@ import { promotedSocialNews } from "./socialNewsPromotions";
 import type { NewsDisplayItem } from "../types/news";
 import { todayInJapan } from "../utils/dialogueEvents";
 
-/** お知らせの分類（src/content/config.ts の news コレクションと同じ選択肢） */
+/** お知らせの分類（src/content.config.ts の news コレクションと同じ選択肢） */
 export type NewsCategory =
   | "お知らせ"
   | "活動予定"
@@ -101,13 +101,13 @@ function isExternal(href: string | undefined): boolean {
 
 function fromCollection(entry: CollectionEntry<"news">): UnifiedNews {
   return {
-    id: entry.slug,
-    sourceKey: `article:${entry.slug}`,
+    id: entry.id,
+    sourceKey: `article:${entry.id}`,
     date: entry.data.date,
     title: entry.data.title,
     summary: entry.data.summary,
     category: entry.data.category,
-    href: `/news/${entry.slug}/`,
+    href: `/news/${entry.id}/`,
     external: false,
   };
 }

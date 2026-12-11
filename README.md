@@ -10,6 +10,7 @@ Astro + TypeScript + Tailwind CSSで構築された静的サイトで、Cloudfla
 ## 目次
 
 1. [サイトを起動する方法](#1-サイトを起動する方法)
+   - [Windows（Smart App Control 有効）での開発](#windowssmart-app-control-有効での開発)
 2. [文章を変更する方法](#2-文章を変更する方法)
 3. [プロフィールを変更する方法](#3-プロフィールを変更する方法)
 4. [写真を変更する方法](#4-写真を変更する方法)
@@ -50,6 +51,32 @@ npm run dev
 ブラウザで `http://localhost:4321` を開くとサイトが確認できます。ファイルを保存すると自動で画面が更新されます。
 
 停止するには、ターミナルで `Ctrl + C` を押してください。
+
+### Windows（Smart App Control 有効）での開発
+
+Astro 7 は Rust 製のネイティブモジュール（`.node` ファイル）を使います。Windows 11 の Smart App Control（SAC）が有効だと、署名の無いネイティブモジュールの読み込みが止められ、`npm run dev` / `npm run build` が次のエラーで失敗することがあります。
+
+```text
+Error: Cannot find native binding. ... Cannot find module '@astrojs/compiler-binding-wasm32-wasi'
+```
+
+2026年12月時点で止められるのは `@astrojs/compiler-binding-win32-x64-msvc`（Astro のコンパイラー）だけです（イベント ビューアー → アプリケーションとサービス ログ → Microsoft → Windows → CodeIntegrity → Operational に記録されます）。rolldown・lightningcss・sharp・satteri・esbuild は読み込めています。
+
+**SAC・Defender などのセキュリティ設定は変更しません。** 代わりに、同じ版の WebAssembly 版コンパイラー（`@astrojs/compiler-binding-wasm32-wasi`）を追加します。Astro はネイティブ版を読み込めないと WebAssembly 版へ自動で切り替えます。
+
+```powershell
+npm ci
+npm run setup:windows   # 読み込めないモジュールだけ WebAssembly 版を追加する（package.json・package-lock.json は変わらない）
+npm run dev             # http://localhost:4321
+npm run build
+npm test
+```
+
+- `npm ci` / `npm install` を実行すると追加した WebAssembly 版は消えます。そのたびに `npm run setup:windows` をもう一度実行してください（何度実行しても問題ありません）。
+- 実行中に `ExperimentalWarning: WASI is an experimental feature` と表示されることがありますが、問題ありません。
+- `npm run setup:windows` は Windows 以外（CI・Cloudflare Pages）では何もしません。本番のビルドは従来どおりネイティブ版で行われます。
+- 出力は同じです：WebAssembly 版でビルドした `dist` を Cloudflare Pages のプレビュー（Linux・ネイティブ版）と比べ、CSS・JavaScript は全ファイル一致、HTML も SNS 投稿の取得時刻・日付・Cloudflare が後から挿入する解析タグ以外は一致することを確認しました（2026-12-11）。
+- 今後の更新で lightningcss や sharp まで止められた場合、これらには WebAssembly 版への自動切り替えがありません。そのときは WSL2（Ubuntu）や GitHub Codespaces など Linux 環境で `npm ci && npm run dev` を実行してください（WSL2 にはディストリビューションのインストールが必要です）。
 
 ---
 
@@ -637,10 +664,14 @@ Microsoft Edge（headless）を使用し、`npm run preview` で起動したビ�
 
 ## 既知の脆弱性について（npm audit）
 
-`npm audit` で、Astro 7.0.0未満に存在するXSS/SSRFに関する脆弱性情報（Advisory）が高リスクとして1件検出されます（依存する esbuild の脆弱性を含む）。
+2026年12月に Astro 7.5.0・sharp 0.35.6 へ更新し、`npm audit` の critical / high はすべて解消しました。
 
-**対応方針**：本サイトは `output: "static"` の完全な静的サイトであり、SSR（サーバーサイドレンダリング）やServer Islandsを一切使用していません。該当する脆弱性は、SSRのリクエスト処理時（不正なスロット名・Hostヘッダー等）や `astro dev` の開発サーバー実行時に関わるものが中心で、静的ビルド後の公開ファイルには影響しません。
+残っているのは moderate 4件（Astro が内部で使う SVG 最適化ライブラリ svgo → css-select → css-what の連鎖）です。上流（Astro・svgo）に修正版がまだ無いため、`npm audit fix --force` は使わず、Astro の更新を待って対応します（`--force` を使うと Astro 5.15.9 への逆戻りが提案されるため、実行しないでください）。
 
-また、修正版（Astro 7系）は本サイトが使用する `@astrojs/tailwind` が現時点で未対応（peer dependencyが `^5.0.0` まで）のため、アップグレードするとTailwind CSSの統合が壊れてしまいます。
+### Astro 7 への更新で変えたこと（2026年12月）
 
-以上を踏まえ、今回はAstro 5.18.2を維持しています。`@astrojs/tailwind`がAstro 7に対応した際、またはTailwind CSS v4（`@tailwindcss/vite`）への移行と合わせて、将来的にアップグレードを検討してください。
+- **Tailwind CSS は v3 のまま**：旧 `@astrojs/tailwind` 統合は Astro 6 以降に非対応（peer dependency が Astro 5 まで）のため削除し、同じ処理（PostCSS の `tailwindcss` → `autoprefixer`）を `astro.config.mjs` の `vite.css.postcss` に直接書いています。Tailwind v4（`@tailwindcss/vite`）へ移行すると既定値の変更で見た目が変わるおそれがあるため、移行する場合は見た目の比較とあわせて別途行ってください。
+- **コンテンツコレクション**：設定ファイルは `src/content.config.ts`。各コレクションは `glob()` ローダーで `src/content/<名前>/*.md`（先頭が `_` のテンプレートは除外）を読み込みます。URLに使う値は `entry.slug` ではなく `entry.id`（ファイル名から作られ、従来の slug と同じ値）です。スキーマの `z` は `astro/zod`（Zod 4）から読み込みます。
+- **HTMLの空白圧縮**：Astro 7 で `compressHTML` の既定値が `"jsx"` に変わり、要素間の空白が消えて表示が変わるため、`compressHTML: true` を明示しています。
+- **Node.js**：Astro 7.5 は Node.js 22.23.4 以上が必要です（CI は Node 24）。
+- **テスト用の esbuild**：`test:*` が使う `esbuild` を devDependencies に明示しました（以前は Astro 経由で間接的に入っていたため）。

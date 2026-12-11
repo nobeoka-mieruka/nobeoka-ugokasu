@@ -24,7 +24,7 @@ export function buildRelatedActivities(
 ): RelatedActivityItem[] {
   const website: RelatedActivityItem[] = data.activities
     .filter((a) => a.data.relatedIssues.includes(proposal.slug))
-    .map((a) => ({ title: a.data.title, href: `/activities/${a.slug}/`, date: a.data.date, external: false }));
+    .map((a) => ({ title: a.data.title, href: `/activities/${a.id}/`, date: a.data.date, external: false }));
 
   // サイト側で管理している活動報告。SNSのAPI取得に依存しないため、SNSが止まっていても
   // 提言ページの「関連する活動報告」が空にならない。
