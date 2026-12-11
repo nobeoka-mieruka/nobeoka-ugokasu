@@ -10,7 +10,7 @@
 import type { PlatformSyncStatus, SocialPlatform } from "../src/types/social";
 import { auditStatement, AUDIT_SCHEMA_SQL, nowSeconds } from "./auditLog";
 import type { SocialSyncEnv } from "./env";
-import { readCache, readHeartbeat, type SyncErrorKind } from "./kv";
+import { readFeedState, type SyncErrorKind } from "./kv";
 import { runSocialSync, summarizeForLog } from "./socialSync";
 
 export const SNS_PLATFORMS = ["facebook", "instagram", "threads"] as const;
@@ -95,7 +95,7 @@ export interface SnsStatus {
 }
 
 export async function readSnsStatus(env: SocialSyncEnv, db: D1Database): Promise<SnsStatus> {
-  const [heartbeat, cache, lock] = await Promise.all([readHeartbeat(env), readCache(env), readLock(db)]);
+  const [{ sync: heartbeat, cache }, lock] = await Promise.all([readFeedState(env), readLock(db)]);
   const configured = configuredPlatforms(env);
   const posts = cache?.posts ?? [];
   const status = heartbeat?.status ?? cache?.status;

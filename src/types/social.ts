@@ -69,6 +69,11 @@ export interface SocialPost {
    * 同じ画像を毎回ダウンロードし直さないための内部用で、公開APIには出力しない。
    */
   imageSource?: string | null;
+  /**
+   * localImage をKVへ保存した日時（ISO 8601。内部用で、公開APIには出力しない）。
+   * 画像URLが同期のたびに揺れても、同じ投稿の画像を保存し直すのは24時間に1回までにするために使う。
+   */
+  imageSavedAt?: string | null;
 }
 
 /** src/data/socialPostsSnapshot.json（ビルド時に /api/social-feed から書き出したもの）1件分の形 */

@@ -68,6 +68,22 @@ function imageSourceOf(url: URL): string {
   return `${url.hostname}${url.pathname}`;
 }
 
+/**
+ * 同じ画像かどうかを、画像のファイル名（パスの最後の部分）で比べる。
+ * Metaの画像配信は、同じ画像でも取得した場所・時刻によって配信サーバー名（例：scontent-nrt1-1 と
+ * scontent-nrt1-2）や途中のパスが変わることがある。2026-12-11 には、同期のたびに全投稿の画像の
+ * 保存キーが2通りの間で入れ替わり、毎回6枚の画像と投稿一覧をKVへ保存し直していた。
+ * ファイル名は画像ごとに一意のため、ファイル名が同じなら同じ画像として扱う。
+ */
+export function sameImageSource(a: string | null | undefined, b: string | null | undefined): boolean {
+  if (!a || !b) return false;
+  const fileOf = (source: string) => source.slice(source.lastIndexOf("/") + 1);
+  return fileOf(a) !== "" && fileOf(a) === fileOf(b);
+}
+
+/** 同じ投稿の画像を保存し直す最短の間隔（画像URLが同期のたびに揺れても、書き込みを1日1回までにする） */
+export const IMAGE_RESAVE_MIN_INTERVAL_MS = 24 * 60 * 60 * 1000;
+
 /** JPEG / PNG / WebP / GIF のヘッダーから画像の幅・高さを読み取る（読めない場合は0） */
 export function readImageSize(bytes: Uint8Array): { width: number; height: number } {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -143,6 +159,8 @@ export interface MirrorResult {
   failed: number;
   /** 上限に達したため今回は取得を見送った件数（次回の同期で取得する） */
   deferred: number;
+  /** KVへの画像の保存に失敗した（1日の書き込み上限など）。この回の残りの画像は保存を試みない */
+  writeFailed: boolean;
 }
 
 /**
@@ -154,9 +172,10 @@ export async function mirrorPostImages(
   env: SocialSyncEnv,
   posts: SocialPost[],
   previousPosts: SocialPost[],
+  nowMs: number = Date.now(),
 ): Promise<MirrorResult> {
   const previousByKey = new Map(previousPosts.map((p) => [`${p.platform}:${p.id}`, p]));
-  const result: MirrorResult = { posts: [], downloaded: 0, reused: 0, failed: 0, deferred: 0 };
+  const result: MirrorResult = { posts: [], downloaded: 0, reused: 0, failed: 0, deferred: 0, writeFailed: false };
 
   for (const post of posts) {
     const previous = previousByKey.get(`${post.platform}:${post.id}`);
@@ -166,47 +185,70 @@ export async function mirrorPostImages(
     // SNS側の画像URLが無い（または許可外）場合：直前に保存済みの画像があればそれを使い続ける
     // （他のプラットフォームから引き継いだ投稿など、元URLを持たない投稿もここに来る）
     if (!sourceUrl) {
-      result.posts.push({ ...base, localImage: post.localImage ?? previous?.localImage ?? null, imageSource: post.imageSource ?? previous?.imageSource ?? null });
+      result.posts.push({
+        ...base,
+        localImage: post.localImage ?? previous?.localImage ?? null,
+        imageSource: post.imageSource ?? previous?.imageSource ?? null,
+        imageSavedAt: post.imageSavedAt ?? previous?.imageSavedAt ?? null,
+      });
       continue;
     }
 
     const source = imageSourceOf(sourceUrl);
-    if (previous?.localImage && previous.imageSource === source) {
+    const keepPrevious = (): SocialPost => ({
+      ...base,
+      localImage: previous?.localImage ?? null,
+      imageSource: previous?.imageSource ?? null,
+      imageSavedAt: previous?.imageSavedAt ?? null,
+    });
+    if (previous?.localImage && sameImageSource(previous.imageSource, source)) {
       result.reused++;
-      result.posts.push({ ...base, localImage: previous.localImage, imageSource: source });
+      result.posts.push(keepPrevious());
+      continue;
+    }
+    // ファイル名まで変わっていても、この投稿の画像を24時間以内に保存したばかりなら保存し直さない
+    //（画像URLが同期のたびに別の値の間で入れ替わる場合の書き込みの繰り返しを防ぐ。差し替えは翌日に反映）
+    const savedAtMs = previous?.imageSavedAt ? Date.parse(previous.imageSavedAt) : Number.NaN;
+    if (previous?.localImage && Number.isFinite(savedAtMs) && savedAtMs <= nowMs && nowMs - savedAtMs < IMAGE_RESAVE_MIN_INTERVAL_MS) {
+      result.reused++;
+      result.posts.push(keepPrevious());
       continue;
     }
 
-    if (result.downloaded + result.failed >= MAX_DOWNLOADS_PER_RUN) {
+    // 取得数の上限に達したとき、またはKVへの保存に失敗したとき（上限に達している可能性が高い）は次回へ回す
+    if (result.writeFailed || result.downloaded + result.failed >= MAX_DOWNLOADS_PER_RUN) {
       result.deferred++;
-      result.posts.push({ ...base, localImage: previous?.localImage ?? null, imageSource: previous?.imageSource ?? null });
+      result.posts.push(keepPrevious());
       continue;
     }
 
     const safeId = post.id.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 100);
     const imageId = `${post.platform}_${safeId}_${hash8(source)}`;
 
+    let stage: "download" | "store" = "download";
     try {
       const { bytes, contentType } = await downloadImage(sourceUrl);
       const { width, height } = readImageSize(bytes);
+      stage = "store";
       await env.SOCIAL_POSTS_KV.put(imageKvKey(imageId), bytes, {
         metadata: { contentType, width, height, postId: post.id, platform: post.platform },
       });
       result.downloaded++;
-      result.posts.push({ ...base, localImage: { src: imagePublicSrc(imageId), width, height }, imageSource: source });
+      result.posts.push({ ...base, localImage: { src: imagePublicSrc(imageId), width, height }, imageSource: source, imageSavedAt: new Date(nowMs).toISOString() });
     } catch (err) {
       result.failed++;
+      if (stage === "store") result.writeFailed = true;
       // eslint-disable-next-line no-console
       console.warn(
         JSON.stringify({
-          event: "social-image-mirror-failed",
+          event: stage === "store" ? "social-image-store-failed" : "social-image-mirror-failed",
           platform: post.platform,
           postId: post.id,
           reason: err instanceof Error ? err.message : "unknown_error",
         }),
       );
       // 取得できなかった場合は、以前保存できていた画像があればそれを使い、無ければ画像なし
-      result.posts.push({ ...base, localImage: previous?.localImage ?? null, imageSource: previous?.imageSource ?? null });
+      result.posts.push(keepPrevious());
     }
   }
 
